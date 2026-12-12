@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Project rules
+- Triage rules (class→priority, manual-review thresholds) live in src/lib/triage.ts with tests in src/test/triage.test.ts; keep UI and PDF using those helpers so they never disagree.
+- The browser talks to `prediction_logs` directly with the publishable client (no sign-in by spec); RLS allows anon read/insert/update, never delete.
+- Simulator cases store `dicom_meta.seed`/`seed_num` so slices and HU windows are regenerated from a synthetic HU field instead of storing every image.
+- jsPDF is imported dynamically inside the download handler to keep it out of SSR.
