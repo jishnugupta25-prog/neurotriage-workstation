@@ -15,6 +15,13 @@
       "when": 1797096065544,
       "tag": "0001_logs_signed_in_only",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797096476068,
+      "tag": "0002_patient_ownership_and_staff_role",
+      "breakpoints": true
     }
   ]
 }
