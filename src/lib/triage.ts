@@ -163,7 +163,7 @@ export function renderGradcam(kind: SampleKind, lesion: { x: number; y: number; 
   const c = newCanvas();
   const ctx = c.getContext("2d")!;
   const img = ctx.createImageData(N, N);
-  const sigma = lesion.r * 1.3;
+  const sigma = lesion.r * 0.8;
   const peak = kind === "normal" ? 0.25 : 1;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const d2 = (x - lesion.x) ** 2 + (y - lesion.y) ** 2;
@@ -208,4 +208,101 @@ export function clinicalImpression(cls: string, conf: number, std: number): stri
         ? `Findings suggestive of early ischemic infarct (model confidence ${pct}%), with subtle hypoattenuation / loss of gray-white differentiation. Recommend urgent stroke-team review, CTA/CT perfusion, and thrombolysis eligibility assessment.`
         : `No acute intracranial hemorrhage or large territorial infarct detected (model confidence ${pct}%). Routine radiologist read recommended.`;
   return needsManualReview(conf, std) ? `${base} HIGH MODEL UNCERTAINTY (σ=${std.toFixed(3)}): manual review required.` : base;
+}
+
+export type ImageAnalysis = {
+  hotspotFound: boolean;
+  side: "Right" | "Left" | "Midline";
+  region: string;
+  areaMm2: number;
+  axesMm: [number, number];
+  volumeMl: number;
+  lesionHu: number;
+  contralateralHu: number;
+  deltaHu: number;
+  peakActivation: number;
+};
+
+/**
+ * Pure analysis over brain-windowed CT gray values and a heat map (0..1), both size w×h.
+ * The Grad-CAM region (≥50% of peak) bounds the search; inside it, the lesion is the set of pixels whose
+ * locally-smoothed attenuation differs from the mirrored contralateral pixel by ≥ minDeltaHu in the
+ * direction expected for the class (hyper for hemorrhage, hypo for ischemia). Falls back to the heat region.
+ */
+export function analyzeArrays(gray: Float32Array, heat: Float32Array, w: number, h: number, mmPerPx: number, sliceMm: number, slices = 3, polarity: "hyper" | "hypo" | "any" = "any", minDeltaHu = 3): ImageAnalysis {
+  let peak = 0;
+  for (let i = 0; i < heat.length; i++) peak = Math.max(peak, heat[i] ?? 0);
+  const none: ImageAnalysis = { hotspotFound: false, side: "Midline", region: "No focal activation", areaMm2: 0, axesMm: [0, 0], volumeMl: 0, lesionHu: 0, contralateralHu: 0, deltaHu: 0, peakActivation: round3(peak) };
+  if (peak < 0.5) return none; // diffuse, low-grade attention is not a focal finding
+  const thr = 0.5 * peak;
+  const huAt = (x: number, y: number) => {
+    let t = 0, c = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      t += ((gray[yy * w + xx] ?? 0) / 255) * 80; c++;
+    }
+    return t / Math.max(c, 1);
+  };
+  const region: number[] = [], lesion: number[] = [];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if ((heat[i] ?? 0) < thr) continue;
+    region.push(i);
+    const v = huAt(x, y), mv = huAt(w - 1 - x, y);
+    if (v <= 0.5 || v >= 79.5) continue; // outside parenchyma (air / bone saturate the window)
+    const d = v - mv;
+    if ((polarity === "hyper" && d >= minDeltaHu) || (polarity === "hypo" && d <= -minDeltaHu) || (polarity === "any" && Math.abs(d) >= minDeltaHu)) lesion.push(i);
+  }
+  const pts = lesion.length >= 4 ? lesion : region;
+  if (pts.length === 0) return none;
+  let sx = 0, sy = 0, minX = w, maxX = 0, minY = h, maxY = 0, sumHu = 0, sumMirror = 0;
+  for (const i of pts) {
+    const x = i % w, y = Math.floor(i / w);
+    sx += x; sy += y;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+    sumHu += ((gray[i] ?? 0) / 255) * 80;
+    sumMirror += ((gray[y * w + (w - 1 - x)] ?? 0) / 255) * 80;
+  }
+  const n = pts.length;
+  const cx = sx / n, cy = sy / n;
+  // Radiological convention: image left = patient right.
+  const side = Math.abs(cx - w / 2) < w * 0.04 ? "Midline" : cx < w / 2 ? "Right" : "Left";
+  const fy = cy / h;
+  const depth = Math.hypot(cx - w / 2, cy - h / 2) / (w / 2);
+  const zone = fy < 0.4 ? "frontal" : fy > 0.62 ? "occipital / posterior parietal" : "temporoparietal";
+  const regionName = depth < 0.28 ? "deep gray matter / basal ganglia" : `${zone} lobe`;
+  const a = (maxX - minX + 1) * mmPerPx, b = (maxY - minY + 1) * mmPerPx;
+  const lesionHu = sumHu / n, contra = sumMirror / n;
+  const volumeMl = (a * b * sliceMm * slices) / 2 / 1000; // ABC/2, mm³ → mL
+  return {
+    hotspotFound: true, side, region: regionName,
+    areaMm2: Math.round(n * mmPerPx * mmPerPx), axesMm: [Math.round(a * 10) / 10, Math.round(b * 10) / 10],
+    volumeMl: Math.round(volumeMl * 10) / 10, lesionHu: Math.round(lesionHu * 10) / 10,
+    contralateralHu: Math.round(contra * 10) / 10, deltaHu: Math.round((lesionHu - contra) * 10) / 10,
+    peakActivation: round3(peak),
+  };
+}
+
+async function loadPixels(src: string, size: number): Promise<Uint8ClampedArray> {
+  const im = new Image(); im.src = src; await im.decode();
+  const c = document.createElement("canvas"); c.width = size; c.height = size;
+  const ctx = c.getContext("2d")!; ctx.drawImage(im, 0, 0, size, size);
+  return ctx.getImageData(0, 0, size, size).data;
+}
+
+/** Browser: analyze a brain-windowed CT image with its Grad-CAM overlay. */
+export async function analyzeImages(ctSrc: string, camSrc: string, sliceMm: number, cls: string, fovMm = 230): Promise<ImageAnalysis> {
+  const S = 256;
+  const [ct, cam] = await Promise.all([loadPixels(ctSrc, S), loadPixels(camSrc, S)]);
+  const gray = new Float32Array(S * S), heat = new Float32Array(S * S);
+  let hasAlpha = false;
+  for (let i = 0; i < S * S; i++) if ((cam[i * 4 + 3] ?? 255) < 250) { hasAlpha = true; break; }
+  for (let i = 0; i < S * S; i++) {
+    gray[i] = ct[i * 4] ?? 0;
+    const r = cam[i * 4] ?? 0, b = cam[i * 4 + 2] ?? 0, al = cam[i * 4 + 3] ?? 0;
+    heat[i] = hasAlpha ? al / 255 : Math.max(0, (r - b) / 255);
+  }
+  const pol = cls === "Hemorrhagic Stroke" ? "hyper" : cls === "Ischemic Stroke" ? "hypo" : "any";
+  return analyzeArrays(gray, heat, S, S, fovMm / S, sliceMm, 3, pol);
 }

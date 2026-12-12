@@ -34,3 +34,5 @@ use the editor.
 - The browser talks to `prediction_logs` directly with the publishable client (no sign-in by spec); RLS allows anon read/insert/update, never delete.
 - Simulator cases store `dicom_meta.seed`/`seed_num` so slices and HU windows are regenerated from a synthetic HU field instead of storing every image.
 - jsPDF is imported dynamically inside the download handler to keep it out of SSR.
+- PDF text goes through the report's measure-then-advance helpers (section/table/para) and WinAnsi glyph cleaning; never place raw text at fixed offsets, or lines collide.
+- Image findings come from `analyzeArrays` (Grad-CAM region ∩ contralateral HU difference); report numbers must be computed, never hard-coded.
