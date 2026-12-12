@@ -8,6 +8,13 @@
       "when": 1797095111388,
       "tag": "0000_create_prediction_logs",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797096065544,
+      "tag": "0001_logs_signed_in_only",
+      "breakpoints": true
     }
   ]
 }
