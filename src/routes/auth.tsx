@@ -24,14 +24,19 @@ export const Route = createFileRoute("/auth")({
   }),
   beforeLoad: async () => {
     const { data } = await supabase.auth.getUser();
-    if (data.user) throw redirect({ to: "/workstation" });
+    if (data.user) throw redirect({ to: (await isStaff(data.user.id)) ? "/staff" : "/workstation" });
   },
   component: AuthPage,
 });
 
+async function isStaff(userId: string): Promise<boolean> {
+  const { data } = await supabase.rpc("has_role", { _user_id: userId, _role: "staff" });
+  return data === true;
+}
+
 const schema = z.object({
   email: z.string().trim().email("Enter a valid email address").max(255),
-  password: z.string().min(8, "Password must be at least 8 characters").max(72),
+  password: z.string().min(8, "Password must be at least 8 characters").max(128),
 });
 
 function AuthPage() {
@@ -50,10 +55,20 @@ function AuthPage() {
     if (!parsed.success) { setError(parsed.error.issues[0]?.message ?? "Check your details"); return; }
     setBusy(true);
     try {
-      if (tab === "signin") {
-        const { error: err } = await supabase.auth.signInWithPassword(parsed.data);
+      if (tab === "staff") {
+        const { data, error: err } = await supabase.auth.signInWithPassword(parsed.data);
         if (err) { setError(err.message === "Invalid login credentials" ? "Wrong email or password." : err.message); return; }
-        void navigate({ to: "/workstation", replace: true });
+        if (!(await isStaff(data.user.id))) {
+          await supabase.auth.signOut();
+          setError("This account does not have staff access. Use the Patient sign in tab.");
+          return;
+        }
+        void navigate({ to: "/staff", replace: true });
+      } else if (tab === "signin") {
+        const { data, error: err } = await supabase.auth.signInWithPassword(parsed.data);
+        if (err) { setError(err.message === "Invalid login credentials" ? "Wrong email or password." : err.message); return; }
+        const staff = await isStaff(data.user.id);
+        void navigate({ to: staff ? "/staff" : "/workstation", replace: true });
       } else {
         const { data, error: err } = await supabase.auth.signUp({ ...parsed.data, options: { emailRedirectTo: window.location.origin } });
         if (err) { setError(err.message); return; }
@@ -81,11 +96,13 @@ function AuthPage() {
             </div>
           ) : (
             <Tabs value={tab} onValueChange={(v) => { setTab(v); setError(""); }}>
-              <TabsList className="mb-4 grid w-full grid-cols-2">
-                <TabsTrigger value="signin">Sign in</TabsTrigger>
+              <TabsList className="mb-4 grid w-full grid-cols-3">
+                <TabsTrigger value="signin">Patient sign in</TabsTrigger>
                 <TabsTrigger value="signup">Create account</TabsTrigger>
+                <TabsTrigger value="staff">Staff</TabsTrigger>
               </TabsList>
               <TabsContent value={tab} forceMount>
+                {tab === "staff" && <p className="mb-3 text-xs text-muted-foreground">Staff sign in gives access to every patient's scans, reports and the diagnostic audit log.</p>}
                 <form onSubmit={submit} className="space-y-4" noValidate>
                   <div className="space-y-1.5">
                     <Label htmlFor="email">Email</Label>
@@ -93,12 +110,12 @@ function AuthPage() {
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="password">Password</Label>
-                    <Input id="password" type="password" autoComplete={tab === "signin" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} required />
+                    <Input id="password" type="password" autoComplete={tab !== "signup" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} required />
                     {tab === "signup" && <p className="text-xs text-muted-foreground">At least 8 characters.</p>}
                   </div>
                   {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
                   <Button type="submit" className="w-full" disabled={busy}>
-                    {busy && <Loader2 className="size-4 animate-spin" />}{tab === "signin" ? "Sign in" : "Create account"}
+                    {busy && <Loader2 className="size-4 animate-spin" />}{tab === "signin" ? "Sign in" : tab === "staff" ? "Staff sign in" : "Create account"}
                   </Button>
                 </form>
               </TabsContent>

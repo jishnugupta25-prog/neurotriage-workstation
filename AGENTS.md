@@ -31,8 +31,9 @@ use the editor.
 
 ## Project rules
 - Triage rules (class→priority, manual-review thresholds) live in src/lib/triage.ts with tests in src/test/triage.test.ts; keep UI and PDF using those helpers so they never disagree.
-- The browser talks to `prediction_logs` directly with the signed-in Supabase session; RLS allows authenticated read/insert/update only, never delete. The workstation lives under `_authenticated/` (client-only gate), `/` redirects to `/workstation`, sign-in/sign-up is `/auth` (email + password, email confirmation on).
+- The browser talks to `prediction_logs` directly with the signed-in Supabase session. RLS is the real access control: patients read/insert only rows where user_id = auth.uid(); `has_role(uid,'staff')` (user_roles table) reads all and is the only role that may update (clinician verification); never delete. `/staff` is the staff portal (UI gate via has_role); `/workstation` is the patient portal; both render src/components/Workstation.tsx with a `portal` prop. The workstation lives under `_authenticated/` (client-only gate), `/` redirects to `/workstation`, sign-in/sign-up is `/auth` (email + password, email confirmation on).
 - Simulator cases store `dicom_meta.seed`/`seed_num` so slices and HU windows are regenerated from a synthetic HU field instead of storing every image.
 - jsPDF is imported dynamically inside the download handler to keep it out of SSR.
 - PDF text goes through the report's measure-then-advance helpers (section/table/para) and WinAnsi glyph cleaning; never place raw text at fixed offsets, or lines collide.
 - Image findings come from `analyzeArrays` (Grad-CAM region ∩ contralateral HU difference); report numbers must be computed, never hard-coded.
+- The staff account staff@neurotriage.app was provisioned once from the STAFF_PASSWORD secret via the admin client; never put staff passwords in code or chat, and grant staff only by inserting into user_roles server-side.
