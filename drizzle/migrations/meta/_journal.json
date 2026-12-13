@@ -22,6 +22,20 @@
       "when": 1797096476068,
       "tag": "0002_patient_ownership_and_staff_role",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797167092079,
+      "tag": "0003_private_staff_patient_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797167190593,
+      "tag": "0004_prevent_staff_scan_uploads",
+      "breakpoints": true
     }
   ]
 }

@@ -20,9 +20,13 @@ import {
   renderWindowed, rewindowImage, simulatePrediction, topClass, type SampleKind, type WindowKey,
 } from "@/lib/triage";
 import { downloadReportPdf, type ReportRecord } from "@/lib/report-pdf";
+import { BrandLogo } from "@/components/BrandLogo";
+import { MessageCenter } from "@/components/MessageCenter";
+import { canAcquireScans } from "@/lib/portal-access";
 
-const LIST_COLS = "id,case_number,patient_id,filename,predicted_class,confidence,uncertainty_std,triage_priority,needs_manual_review,clinician_verified_label,created_at";
-type ListRow = Pick<ReportRecord, "id" | "case_number" | "patient_id" | "filename" | "predicted_class" | "confidence" | "uncertainty_std" | "triage_priority" | "needs_manual_review" | "clinician_verified_label" | "created_at">;
+const LIST_COLS = "id,case_number,patient_id,user_id,filename,predicted_class,confidence,uncertainty_std,triage_priority,needs_manual_review,clinician_verified_label,created_at";
+type CaseRecord = ReportRecord & { user_id: string | null };
+type ListRow = Pick<ReportRecord, "id" | "case_number" | "patient_id" | "filename" | "predicted_class" | "confidence" | "uncertainty_std" | "triage_priority" | "needs_manual_review" | "clinician_verified_label" | "created_at"> & { user_id: string | null };
 
 export const logsQuery = queryOptions({
   queryKey: ["prediction_logs"],
@@ -34,10 +38,10 @@ export const logsQuery = queryOptions({
   refetchInterval: 5000,
 });
 
-async function fetchRecord(id: string): Promise<ReportRecord> {
+async function fetchRecord(id: string): Promise<CaseRecord> {
   const { data, error } = await supabase.from("prediction_logs").select("*").eq("id", id).single();
   if (error) throw new Error(error.message);
-  return data as unknown as ReportRecord;
+  return data as unknown as CaseRecord;
 }
 
 
@@ -77,7 +81,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const [patientId, setPatientId] = useState("BWU-2026-084");
   const [file, setFile] = useState<File | null>(null);
   const [sample, setSample] = useState<SampleKind | null>(null);
-  const [active, setActive] = useState<ReportRecord | null>(null);
+  const [active, setActive] = useState<CaseRecord | null>(null);
   const [rank, setRank] = useState(1);
   const [win, setWin] = useState<WindowKey>("brain");
   const [opacity, setOpacity] = useState(55);
@@ -127,6 +131,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
 
   const runTriage = useMutation({
     mutationFn: async () => {
+      if (!canAcquireScans(portal)) throw new Error("Staff accounts cannot upload scans or run CT triage");
       if (!patientId.trim()) throw new Error("Enter a Patient ID");
       if (!file && !sample) throw new Error("Upload a scan or pick a sample CT");
       let row: Omit<ReportRecord, "id" | "case_number" | "created_at">;
@@ -167,7 +172,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       }
       const { data, error } = await supabase.from("prediction_logs").insert(row as never).select("*").single();
       if (error) throw new Error(error.message);
-      return data as unknown as ReportRecord;
+      return data as unknown as CaseRecord;
     },
     onSuccess: (rec) => { setActive(rec); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Case #${rec.case_number}: ${rec.triage_priority}`); },
     onError: (e: Error) => toast.error(e.message),
@@ -178,7 +183,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       if (!active) throw new Error("No active case");
       const { data, error } = await supabase.from("prediction_logs").update({ clinician_verified_label: verLabel, clinician_notes: notes || null }).eq("id", active.id).select("*").single();
       if (error) throw new Error(error.message);
-      return data as unknown as ReportRecord;
+      return data as unknown as CaseRecord;
     },
     onSuccess: (rec) => { setActive(rec); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success("Clinician verification saved"); },
     onError: (e: Error) => toast.error(e.message),
@@ -225,7 +230,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       <header className="border-b border-border bg-card/60 backdrop-blur-sm">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3">
           <div className="flex items-center gap-2">
-            <div className="grid size-9 place-items-center rounded-md bg-primary/15 text-primary"><Brain className="size-5" /></div>
+            <BrandLogo className="size-11" />
             <div>
               <h1 className="text-lg font-semibold tracking-tight">NeuroTriage AI</h1>
               <p className="text-xs text-muted-foreground">{isStaff ? "Staff Portal · All patient cases" : "Patient Portal · My scans & reports"}</p>
@@ -237,7 +242,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             ))}
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <Dialog>
+            {canAcquireScans(portal) && <Dialog>
               <DialogTrigger asChild>
                 <Button variant="outline" size="sm"><Settings2 className="size-4" />{mode === "live" ? "Live FastAPI Backend" : "Built-in Clinical Simulator"}</Button>
               </DialogTrigger>
@@ -258,7 +263,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 </div>
                 <DialogFooter><p className="text-xs text-muted-foreground">Saved in this browser.</p></DialogFooter>
               </DialogContent>
-            </Dialog>
+            </Dialog>}
             <Button size="sm" disabled={!active} onClick={() => active && downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>
             <span className="hidden max-w-[180px] truncate text-xs text-muted-foreground md:inline" title={email}>{email}</span>
             <Button size="sm" variant="ghost" onClick={signOut}><LogOut className="size-4" />Sign out</Button>
@@ -268,7 +273,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
 
       <main className="mx-auto grid max-w-[1600px] gap-4 p-4 lg:grid-cols-[400px_minmax(0,1fr)]">
         <div className="space-y-4">
-          <Panel title="Acquisition" icon={<FileUp className="size-4" />}>
+          {canAcquireScans(portal) && <Panel title="Acquisition" icon={<FileUp className="size-4" />}>
             <div className="space-y-3">
               <div className="space-y-1.5">
                 <Label htmlFor="pid">Patient ID</Label>
@@ -299,7 +304,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 {runTriage.isPending ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}Run AI Triage
               </Button>
             </div>
-          </Panel>
+          </Panel>}
 
           <Panel title="Triage Priority" icon={<AlertTriangle className="size-4" />}>
             {active ? (
@@ -352,6 +357,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               </div>
             ) : <p className="text-sm text-muted-foreground">No active case.</p>}
           </Panel>}
+          {isStaff && <MessageCenter portal="staff" activeCase={active} cases={logs} />}
         </div>
 
         <div className="min-w-0 space-y-4">
@@ -393,6 +399,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             </div>
           </Panel>
 
+          {!isStaff && <MessageCenter portal="patient" cases={logs} />}
           <Panel title={isStaff ? "Diagnostic Audit Log · All Patients" : "My Reports"} icon={<Activity className="size-4" />}>
             {isStaff && <div className="mb-3 flex flex-wrap gap-2">
               <div className="relative min-w-[200px] flex-1">

@@ -75,6 +75,42 @@ export type Database = {
         }
         Relationships: []
       }
+      staff_messages: {
+        Row: {
+          case_id: string
+          created_at: string
+          id: string
+          message: string
+          patient_user_id: string
+          staff_user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          case_id: string
+          created_at?: string
+          id?: string
+          message: string
+          patient_user_id: string
+          staff_user_id: string
+        }
+        Update: {
+          case_id?: string
+          created_at?: string
+          id?: string
+          message?: string
+          patient_user_id?: string
+          staff_user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "staff_messages_case_id_fkey"
+            columns: ["case_id"]
+            isOneToOne: false
+            referencedRelation: "prediction_logs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       user_roles: {
         Row: {
           id: string
