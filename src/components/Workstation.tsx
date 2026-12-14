@@ -64,6 +64,7 @@ const SAMPLES: { kind: SampleKind; label: string }[] = [
 const dataUrl = (b64: string) => (b64.startsWith("data:") ? b64 : `data:image/png;base64,${b64}`);
 
 export function Workstation({ portal }: { portal: "patient" | "staff" }) {
+  const [detailOpen, setDetailOpen] = useState(false);
   const isStaff = portal === "staff";
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -215,7 +216,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   }
 
   async function inspect(id: string) {
-    try { setActive(await fetchRecord(id)); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
+    try { setActive(await fetchRecord(id)); setDetailOpen(true); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
   }
 
   const filtered = useMemo(
@@ -225,87 +226,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const slices = ((active?.dicom_meta["top_slices"] as TopSlice[] | undefined) ?? []);
   const lowConfidence = active ? needsManualReview(active.confidence, active.uncertainty_std) : false;
 
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-card/60 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3">
-          <div className="flex items-center gap-2">
-            <BrandLogo className="size-11" />
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight">NeuroTriage AI</h1>
-              <p className="text-xs text-muted-foreground">{isStaff ? "Staff Portal · All patient cases" : "Patient Portal · My scans & reports"}</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {["3-Channel HU Windowing", "DenseNet-121", "Grad-CAM XAI", "MC Dropout"].map((b) => (
-              <Badge key={b} variant="outline" className="border-primary/30 font-mono text-[10px] text-primary">{b}</Badge>
-            ))}
-          </div>
-          <div className="ml-auto flex items-center gap-2">
-            {canAcquireScans(portal) && <Dialog>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm"><Settings2 className="size-4" />{mode === "live" ? "Live FastAPI Backend" : "Built-in Clinical Simulator"}</Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Inference Engine</DialogTitle>
-                  <DialogDescription>Choose where predictions come from. Every result is saved to the audit log.</DialogDescription>
-                </DialogHeader>
-                <RadioGroup value={mode} onValueChange={(v) => setMode(v as Mode)} className="gap-3">
-                  <Label className="flex items-start gap-3 rounded-md border border-border p-3"><RadioGroupItem value="live" className="mt-0.5" />
-                    <span><span className="block font-medium">Live FastAPI Backend</span><span className="text-xs text-muted-foreground">POST /predict to your PyTorch DenseNet-121 server.</span></span></Label>
-                  <Label className="flex items-start gap-3 rounded-md border border-border p-3"><RadioGroupItem value="sim" className="mt-0.5" />
-                    <span><span className="block font-medium">Built-in Clinical Simulator</span><span className="text-xs text-muted-foreground">Synthetic axial CT slices and Grad-CAM overlays, generated in the browser.</span></span></Label>
-                </RadioGroup>
-                <div className="space-y-1.5">
-                  <Label htmlFor="api">API base URL</Label>
-                  <Input id="api" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} disabled={mode !== "live"} className="font-mono text-xs" />
-                </div>
-                <DialogFooter><p className="text-xs text-muted-foreground">Saved in this browser.</p></DialogFooter>
-              </DialogContent>
-            </Dialog>}
-            <Button size="sm" disabled={!active} onClick={() => active && downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>
-            <span className="hidden max-w-[180px] truncate text-xs text-muted-foreground md:inline" title={email}>{email}</span>
-            <Button size="sm" variant="ghost" onClick={signOut}><LogOut className="size-4" />Sign out</Button>
-          </div>
-        </div>
-      </header>
-
-      <main className="mx-auto grid max-w-[1600px] gap-4 p-4 lg:grid-cols-[400px_minmax(0,1fr)]">
-        <div className="space-y-4">
-          {canAcquireScans(portal) && <Panel title="Acquisition" icon={<FileUp className="size-4" />}>
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="pid">Patient ID</Label>
-                <Input id="pid" value={patientId} onChange={(e) => setPatientId(e.target.value)} className="font-mono" />
-              </div>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { setFile(f); setSample(null); } }}
-                className="w-full rounded-md border border-dashed border-border bg-muted/40 p-5 text-center text-sm transition-colors hover:border-primary/60"
-              >
-                <FileUp className="mx-auto mb-1 size-5 text-muted-foreground" />
-                {file ? <span className="font-mono text-xs">{file.name}</span> : <span className="text-muted-foreground">Drop or browse .dcm, .png, .jpg, .zip</span>}
-              </button>
-              <input ref={fileRef} type="file" accept=".dcm,.png,.jpg,.jpeg,.zip" className="hidden" aria-label="Upload CT scan"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); setSample(null); } }} />
-              <div>
-                <p className="mb-1.5 text-xs text-muted-foreground">Sample CT presets{mode === "live" && " (simulator only)"}</p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {SAMPLES.map((s) => (
-                    <Button key={s.kind} variant={sample === s.kind ? "default" : "secondary"} size="sm" className="h-auto whitespace-normal py-1.5 text-xs"
-                      aria-pressed={sample === s.kind} disabled={mode === "live"} onClick={() => { setSample(s.kind); setFile(null); }}>{s.label}</Button>
-                  ))}
-                </div>
-              </div>
-              <Button className="w-full" onClick={() => runTriage.mutate()} disabled={runTriage.isPending}>
-                {runTriage.isPending ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}Run AI Triage
-              </Button>
-            </div>
-          </Panel>}
-
+  const priorityPanel = (
           <Panel title="Triage Priority" icon={<AlertTriangle className="size-4" />}>
             {active ? (
               <div className="space-y-3">
@@ -337,8 +258,9 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               </div>
             ) : <p className="text-sm text-muted-foreground">Run a triage or pick a case from the audit log.</p>}
           </Panel>
-
-          {isStaff && <Panel title="Clinician Verification" icon={<ShieldCheck className="size-4" />}>
+  );
+  const verifyPanel = (
+          <Panel title="Clinician Verification" icon={<ShieldCheck className="size-4" />}>
             {active ? (
               <div className="space-y-3">
                 <div className="space-y-1.5">
@@ -356,11 +278,9 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 {active.clinician_verified_label && <p className="text-xs text-routine">Verified as {active.clinician_verified_label}</p>}
               </div>
             ) : <p className="text-sm text-muted-foreground">No active case.</p>}
-          </Panel>}
-          {isStaff && <MessageCenter portal="staff" activeCase={active} cases={logs} />}
-        </div>
-
-        <div className="min-w-0 space-y-4">
+          </Panel>
+  );
+  const explainPanel = (
           <Panel title="Visual Explainability" icon={<Brain className="size-4" />}>
             <div className="mb-3 flex flex-wrap items-center gap-2">
               <div className="flex rounded-md border border-border p-0.5">
@@ -398,8 +318,8 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               <span className="w-10 text-right font-mono text-xs">{opacity}%</span>
             </div>
           </Panel>
-
-          {!isStaff && <MessageCenter portal="patient" cases={logs} />}
+  );
+  const auditPanel = (
           <Panel title={isStaff ? "Diagnostic Audit Log · All Patients" : "My Reports"} icon={<Activity className="size-4" />}>
             {isStaff && <div className="mb-3 flex flex-wrap gap-2">
               <div className="relative min-w-[200px] flex-1">
@@ -442,9 +362,123 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               </Table>
             </div>
           </Panel>
+  );
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card/60 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3">
+          <div className="flex items-center gap-2">
+            <BrandLogo className="size-11" />
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight">NeuroTriage AI</h1>
+              <p className="text-xs text-muted-foreground">{isStaff ? "Staff Portal · All patient cases" : "Patient Portal · My scans & reports"}</p>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {["3-Channel HU Windowing", "DenseNet-121", "Grad-CAM XAI", "MC Dropout"].map((b) => (
+              <Badge key={b} variant="outline" className="border-primary/30 font-mono text-[10px] text-primary">{b}</Badge>
+            ))}
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            {canAcquireScans(portal) && <Dialog>
+              <DialogTrigger asChild>
+                <Button variant="outline" size="sm"><Settings2 className="size-4" />{mode === "live" ? "Live FastAPI Backend" : "Built-in Clinical Simulator"}</Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Inference Engine</DialogTitle>
+                  <DialogDescription>Choose where predictions come from. Every result is saved to the audit log.</DialogDescription>
+                </DialogHeader>
+                <RadioGroup value={mode} onValueChange={(v) => setMode(v as Mode)} className="gap-3">
+                  <Label className="flex items-start gap-3 rounded-md border border-border p-3"><RadioGroupItem value="live" className="mt-0.5" />
+                    <span><span className="block font-medium">Live FastAPI Backend</span><span className="text-xs text-muted-foreground">POST /predict to your PyTorch DenseNet-121 server.</span></span></Label>
+                  <Label className="flex items-start gap-3 rounded-md border border-border p-3"><RadioGroupItem value="sim" className="mt-0.5" />
+                    <span><span className="block font-medium">Built-in Clinical Simulator</span><span className="text-xs text-muted-foreground">Synthetic axial CT slices and Grad-CAM overlays, generated in the browser.</span></span></Label>
+                </RadioGroup>
+                <div className="space-y-1.5">
+                  <Label htmlFor="api">API base URL</Label>
+                  <Input id="api" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} disabled={mode !== "live"} className="font-mono text-xs" />
+                </div>
+                <DialogFooter><p className="text-xs text-muted-foreground">Saved in this browser.</p></DialogFooter>
+              </DialogContent>
+            </Dialog>}
+            {!isStaff && <Button size="sm" disabled={!active} onClick={() => active && downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>}
+            <span className="hidden max-w-[180px] truncate text-xs text-muted-foreground md:inline" title={email}>{email}</span>
+            <Button size="sm" variant="ghost" onClick={signOut}><LogOut className="size-4" />Sign out</Button>
+          </div>
+        </div>
+      </header>
+
+      {isStaff ? (
+      <main className="mx-auto max-w-[1600px] space-y-4 p-4">
+        {auditPanel}
+        <p className="text-center text-[11px] text-muted-foreground">Click any report to open the patient's full analysis and private messages.</p>
+        <Dialog open={detailOpen && !!active} onOpenChange={setDetailOpen}>
+          <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{active ? `Case #${active.case_number} · ${active.patient_id}` : "Patient report"}</DialogTitle>
+              <DialogDescription>Stroke report, visual explainability and private messages for this patient only.</DialogDescription>
+            </DialogHeader>
+            {active && <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
+              <div className="space-y-4">
+                {priorityPanel}
+                {verifyPanel}
+                <Button className="w-full" onClick={() => downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>
+              </div>
+              <div className="min-w-0 space-y-4">
+                {explainPanel}
+                <MessageCenter key={active.id} portal="staff" activeCase={active} cases={logs} />
+              </div>
+            </div>}
+          </DialogContent>
+        </Dialog>
+      </main>
+      ) : (
+      <main className="mx-auto grid max-w-[1600px] gap-4 p-4 lg:grid-cols-[400px_minmax(0,1fr)]">
+        <div className="space-y-4">
+          {canAcquireScans(portal) && <Panel title="Acquisition" icon={<FileUp className="size-4" />}>
+            <div className="space-y-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="pid">Patient ID</Label>
+                <Input id="pid" value={patientId} onChange={(e) => setPatientId(e.target.value)} className="font-mono" />
+              </div>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { setFile(f); setSample(null); } }}
+                className="w-full rounded-md border border-dashed border-border bg-muted/40 p-5 text-center text-sm transition-colors hover:border-primary/60"
+              >
+                <FileUp className="mx-auto mb-1 size-5 text-muted-foreground" />
+                {file ? <span className="font-mono text-xs">{file.name}</span> : <span className="text-muted-foreground">Drop or browse .dcm, .png, .jpg, .zip</span>}
+              </button>
+              <input ref={fileRef} type="file" accept=".dcm,.png,.jpg,.jpeg,.zip" className="hidden" aria-label="Upload CT scan"
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); setSample(null); } }} />
+              <div>
+                <p className="mb-1.5 text-xs text-muted-foreground">Sample CT presets{mode === "live" && " (simulator only)"}</p>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SAMPLES.map((s) => (
+                    <Button key={s.kind} variant={sample === s.kind ? "default" : "secondary"} size="sm" className="h-auto whitespace-normal py-1.5 text-xs"
+                      aria-pressed={sample === s.kind} disabled={mode === "live"} onClick={() => { setSample(s.kind); setFile(null); }}>{s.label}</Button>
+                  ))}
+                </div>
+              </div>
+              <Button className="w-full" onClick={() => runTriage.mutate()} disabled={runTriage.isPending}>
+                {runTriage.isPending ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}Run AI Triage
+              </Button>
+            </div>
+          </Panel>}
+          {priorityPanel}
+        </div>
+        <div className="min-w-0 space-y-4">
+          {explainPanel}
+          <MessageCenter portal="patient" cases={logs} />
+          {auditPanel}
           <p className="text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
         </div>
       </main>
+      )}
     </div>
   );
 }
