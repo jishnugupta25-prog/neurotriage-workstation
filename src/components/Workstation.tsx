@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Brain, Download, FileUp, Loader2, LogOut, Search, Settings2, ShieldCheck } from "lucide-react";
+import { Activity, AlertTriangle, Brain, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, Settings2, ShieldCheck, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,11 +22,13 @@ import {
 import { downloadReportPdf, type ReportRecord } from "@/lib/report-pdf";
 import { BrandLogo } from "@/components/BrandLogo";
 import { MessageCenter } from "@/components/MessageCenter";
-import { canAcquireScans } from "@/lib/portal-access";
+import { canAcquireScans, patientCode } from "@/lib/portal-access";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const LIST_COLS = "id,case_number,patient_id,user_id,filename,predicted_class,confidence,uncertainty_std,triage_priority,needs_manual_review,clinician_verified_label,created_at";
+const LIST_COLS = "id,case_number,report_id,patient_id,user_id,filename,predicted_class,confidence,uncertainty_std,triage_priority,needs_manual_review,clinician_verified_label,created_at";
 type CaseRecord = ReportRecord & { user_id: string | null };
-type ListRow = Pick<ReportRecord, "id" | "case_number" | "patient_id" | "filename" | "predicted_class" | "confidence" | "uncertainty_std" | "triage_priority" | "needs_manual_review" | "clinician_verified_label" | "created_at"> & { user_id: string | null };
+type PatientSummary = { patient_id: string | null; user_id: string | null; report_count: number | null; last_report_at: string | null; critical_count: number | null };
+type ListRow = Pick<ReportRecord, "id" | "case_number" | "patient_id" | "filename" | "predicted_class" | "confidence" | "uncertainty_std" | "triage_priority" | "needs_manual_review" | "clinician_verified_label" | "created_at"> & { user_id: string | null; report_id: string | null };
 
 export const logsQuery = queryOptions({
   queryKey: ["prediction_logs"],
@@ -69,7 +71,21 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
-  useEffect(() => { void supabase.auth.getUser().then(({ data }) => setEmail(data.user?.email ?? "")); }, []);
+  const [myPatientId, setMyPatientId] = useState("");
+  const [tab, setTab] = useState("acquisition");
+  useEffect(() => { void supabase.auth.getUser().then(({ data }) => { setEmail(data.user?.email ?? ""); setMyPatientId(data.user ? patientCode(data.user.id) : ""); }); }, []);
+  const summaryQuery = useQuery({
+    queryKey: ["patient_report_summary"],
+    enabled: isStaff,
+    refetchInterval: 5000,
+    queryFn: async (): Promise<PatientSummary[]> => {
+      const { data, error } = await supabase.from("patient_report_summary").select("*").order("last_report_at", { ascending: false }).limit(500);
+      if (error) throw new Error(error.message);
+      return data;
+    },
+  });
+  const patients = summaryQuery.data ?? [];
+  const totalReports = patients.reduce((n, x) => n + (x.report_count ?? 0), 0);
   async function signOut() {
     await qc.cancelQueries();
     qc.clear();
@@ -79,7 +95,6 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const { data: logs } = useSuspenseQuery(logsQuery);
   const [mode, setMode] = useState<Mode>("sim");
   const [apiUrl, setApiUrl] = useState("http://localhost:8000/api/v1");
-  const [patientId, setPatientId] = useState("BWU-2026-084");
   const [file, setFile] = useState<File | null>(null);
   const [sample, setSample] = useState<SampleKind | null>(null);
   const [active, setActive] = useState<CaseRecord | null>(null);
@@ -133,12 +148,11 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const runTriage = useMutation({
     mutationFn: async () => {
       if (!canAcquireScans(portal)) throw new Error("Staff accounts cannot upload scans or run CT triage");
-      if (!patientId.trim()) throw new Error("Enter a Patient ID");
       if (!file && !sample) throw new Error("Upload a scan or pick a sample CT");
-      let row: Omit<ReportRecord, "id" | "case_number" | "created_at">;
+      let row: Omit<ReportRecord, "id" | "case_number" | "created_at" | "patient_id" | "report_id">;
       if (mode === "live") {
         if (!file) throw new Error("Live mode needs an uploaded file");
-        const fd = new FormData(); fd.append("file", file); fd.append("patient_id", patientId);
+        const fd = new FormData(); fd.append("file", file); fd.append("patient_id", myPatientId);
         let res: Response;
         try { res = await fetch(`${apiUrl.replace(/\/$/, "")}/predict`, { method: "POST", body: fd }); }
         catch { throw new Error(`Could not reach the inference server at ${apiUrl}`); }
@@ -150,7 +164,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
         const conf = (j["confidence"] as number) ?? tc.confidence;
         const std = (j["uncertainty_std"] as number) ?? 0;
         row = {
-          patient_id: patientId, filename: file.name, predicted_class: cls, confidence: conf, uncertainty_std: std,
+          filename: file.name, predicted_class: cls, confidence: conf, uncertainty_std: std,
           triage_priority: (j["triage_priority"] as string) ?? priorityFor(cls), probabilities: probs,
           dicom_meta: { ...((j["dicom_meta"] as object) ?? {}), top_slices: j["top_slices"] ?? [], backend_id: j["id"] ?? null },
           original_b64: (j["original_b64"] as string) ?? "", gradcam_b64: (j["gradcam_b64"] as string) ?? "",
@@ -158,13 +172,13 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
         };
       } else {
         const name = file?.name ?? `sample_${sample}_axial.dcm`;
-        const seedNum = hashString(name + patientId + Date.now());
+        const seedNum = hashString(name + myPatientId + Date.now());
         const kind: SampleKind = sample ?? (["hemorrhage", "ischemic", "normal"] as const)[hashString(name) % 3] ?? "normal";
         const sim = simulatePrediction(kind, seedNum);
         const tc = topClass(sim.probs);
         const { hu, lesion } = huField(kind, seedNum, 1);
         row = {
-          patient_id: patientId, filename: name, predicted_class: tc.cls, confidence: tc.confidence, uncertainty_std: sim.std,
+          filename: name, predicted_class: tc.cls, confidence: tc.confidence, uncertainty_std: sim.std,
           triage_priority: priorityFor(tc.cls), probabilities: sim.probs,
           dicom_meta: { study_date: new Date().toISOString().slice(0, 10), slice_thickness: "5.0 mm", modality: "CT", seed: kind, seed_num: seedNum, top_slices: sim.topSlices, engine: "simulator" },
           original_b64: renderWindowed(hu, "brain"), gradcam_b64: renderGradcam(kind, lesion),
@@ -175,7 +189,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       if (error) throw new Error(error.message);
       return data as unknown as CaseRecord;
     },
-    onSuccess: (rec) => { setActive(rec); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Case #${rec.case_number}: ${rec.triage_priority}`); },
+    onSuccess: (rec) => { setActive(rec); setTab("priority"); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Report ${rec.report_id ?? `#${rec.case_number}`}: ${rec.triage_priority}`); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -216,11 +230,11 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   }
 
   async function inspect(id: string) {
-    try { setActive(await fetchRecord(id)); setDetailOpen(true); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
+    try { setActive(await fetchRecord(id)); setDetailOpen(true); if (!isStaff) setTab("priority"); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
   }
 
   const filtered = useMemo(
-    () => logs.filter((r) => r.patient_id.toLowerCase().includes(search.toLowerCase()) && (prioFilter === "all" || r.triage_priority === prioFilter)),
+    () => logs.filter((r) => `${r.patient_id} ${r.report_id ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (prioFilter === "all" || r.triage_priority === prioFilter)),
     [logs, search, prioFilter],
   );
   const slices = ((active?.dicom_meta["top_slices"] as TopSlice[] | undefined) ?? []);
@@ -231,7 +245,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             {active ? (
               <div className="space-y-3">
                 <div className={`rounded-md px-4 py-3 ${PRIORITY_STYLE[active.triage_priority] ?? ""}`}>
-                  <p className="font-mono text-xs opacity-80">CASE #{active.case_number} · {active.patient_id}</p>
+                  <p className="font-mono text-xs opacity-80">{active.report_id ?? `CASE #${active.case_number}`} · {active.patient_id}</p>
                   <p className="text-xl font-bold tracking-wide">{active.triage_priority}</p>
                   <p className="text-sm">{active.predicted_class} · {(active.confidence * 100).toFixed(1)}%</p>
                 </div>
@@ -256,7 +270,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                   <p className="font-mono text-[11px] text-muted-foreground">MC Dropout σ = {active.uncertainty_std.toFixed(3)}</p>
                 </div>
               </div>
-            ) : <p className="text-sm text-muted-foreground">Run a triage or pick a case from the audit log.</p>}
+            ) : <p className="text-sm text-muted-foreground">Run an AI triage in Acquisition, or pick a report from My Reports.</p>}
           </Panel>
   );
   const verifyPanel = (
@@ -324,7 +338,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             {isStaff && <div className="mb-3 flex flex-wrap gap-2">
               <div className="relative min-w-[200px] flex-1">
                 <Search className="absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
-                <Input placeholder="Search Patient ID" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
+                <Input placeholder="Search patient ID or report ID" value={search} onChange={(e) => setSearch(e.target.value)} className="pl-8" />
               </div>
               <Select value={prioFilter} onValueChange={setPrioFilter}>
                 <SelectTrigger className="w-[190px]" aria-label="Priority filter"><SelectValue /></SelectTrigger>
@@ -337,15 +351,15 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               </Select>
             </div>}
             <div className="overflow-x-auto rounded-md border border-border">
-              <Table>
+              <Table className="min-w-[860px] [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
                 <TableHeader><TableRow>
-                  <TableHead>Case</TableHead><TableHead>Patient</TableHead><TableHead>Prediction</TableHead><TableHead>Priority</TableHead>
+                  <TableHead>Report ID</TableHead><TableHead>Patient ID</TableHead><TableHead>Prediction</TableHead><TableHead>Priority</TableHead>
                   <TableHead>σ</TableHead><TableHead>Verified</TableHead><TableHead>Time</TableHead><TableHead className="text-right">PDF</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
                   {filtered.map((r) => (
                     <TableRow key={r.id} onClick={() => inspect(r.id)} className={`cursor-pointer ${active?.id === r.id ? "bg-primary/10" : ""}`}>
-                      <TableCell className="font-mono">#{r.case_number}</TableCell>
+                      <TableCell className="font-mono text-xs">{r.report_id ?? `#${r.case_number}`}</TableCell>
                       <TableCell className="font-mono text-xs">{r.patient_id}</TableCell>
                       <TableCell>{r.predicted_class} <span className="font-mono text-xs text-muted-foreground">{(r.confidence * 100).toFixed(0)}%</span></TableCell>
                       <TableCell><span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${PRIORITY_STYLE[r.triage_priority] ?? ""}`}>{r.triage_priority}</span></TableCell>
@@ -353,7 +367,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                       <TableCell className="text-xs">{r.clinician_verified_label ?? <span className="text-muted-foreground">Pending</span>}</TableCell>
                       <TableCell className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</TableCell>
                       <TableCell className="text-right">
-                        <Button size="icon" variant="ghost" aria-label={`Download PDF for case ${r.case_number}`} onClick={(e) => { e.stopPropagation(); void downloadPdf(r.id); }}><Download className="size-4" /></Button>
+                        <Button size="icon" variant="ghost" aria-label={`Download PDF for report ${r.report_id ?? r.case_number}`} onClick={(e) => { e.stopPropagation(); void downloadPdf(r.id); }}><Download className="size-4" /></Button>
                       </TableCell>
                     </TableRow>
                   ))}
@@ -412,12 +426,35 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
 
       {isStaff ? (
       <main className="mx-auto max-w-[1600px] space-y-4 p-4">
+        <Panel title="Patients Overview" icon={<Users className="size-4" />}>
+          <div className="mb-3 grid gap-3 sm:grid-cols-2">
+            <div className="rounded-md border border-border bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Patients with reports</p><p className="font-mono text-2xl font-semibold" data-testid="patient-count">{patients.length}</p></div>
+            <div className="rounded-md border border-border bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Total reports</p><p className="font-mono text-2xl font-semibold" data-testid="report-count">{totalReports}</p></div>
+          </div>
+          <div className="max-h-64 overflow-auto rounded-md border border-border">
+            <Table className="min-w-[560px] [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
+              <TableHeader><TableRow><TableHead>Patient ID</TableHead><TableHead>Reports</TableHead><TableHead>Critical</TableHead><TableHead>Latest report</TableHead><TableHead className="text-right">Filter</TableHead></TableRow></TableHeader>
+              <TableBody>
+                {patients.map((x) => (
+                  <TableRow key={`${x.patient_id}-${x.user_id}`}>
+                    <TableCell className="font-mono text-xs">{x.patient_id}</TableCell>
+                    <TableCell className="font-mono">{x.report_count ?? 0}</TableCell>
+                    <TableCell className={`font-mono ${x.critical_count ? "text-critical" : ""}`}>{x.critical_count ?? 0}</TableCell>
+                    <TableCell className="text-xs text-muted-foreground">{x.last_report_at ? new Date(x.last_report_at).toLocaleString() : "-"}</TableCell>
+                    <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => setSearch(x.patient_id ?? "")}>Show reports</Button></TableCell>
+                  </TableRow>
+                ))}
+                {patients.length === 0 && <TableRow><TableCell colSpan={5} className="py-6 text-center text-muted-foreground">{summaryQuery.isPending ? "Loading patients…" : "No patients yet."}</TableCell></TableRow>}
+              </TableBody>
+            </Table>
+          </div>
+        </Panel>
         {auditPanel}
         <p className="text-center text-[11px] text-muted-foreground">Click any report to open the patient's full analysis and private messages.</p>
         <Dialog open={detailOpen && !!active} onOpenChange={setDetailOpen}>
           <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>{active ? `Case #${active.case_number} · ${active.patient_id}` : "Patient report"}</DialogTitle>
+              <DialogTitle>{active ? `${active.report_id ?? `Case #${active.case_number}`} · ${active.patient_id}` : "Patient report"}</DialogTitle>
               <DialogDescription>Stroke report, visual explainability and private messages for this patient only.</DialogDescription>
             </DialogHeader>
             {active && <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
@@ -435,13 +472,23 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
         </Dialog>
       </main>
       ) : (
-      <main className="mx-auto grid max-w-[1600px] gap-4 p-4 lg:grid-cols-[400px_minmax(0,1fr)]">
-        <div className="space-y-4">
+      <main className="mx-auto max-w-[1200px] p-4">
+        <Tabs value={tab} onValueChange={setTab}>
+          <div className="overflow-x-auto pb-1">
+            <TabsList className="h-auto w-max min-w-full justify-start gap-1 p-1">
+              <TabsTrigger value="acquisition" className="gap-1.5"><FileUp className="size-4" />Acquisition</TabsTrigger>
+              <TabsTrigger value="priority" className="gap-1.5"><AlertTriangle className="size-4" />Triage Priority</TabsTrigger>
+              <TabsTrigger value="explain" className="gap-1.5"><Brain className="size-4" />Visual Explainability</TabsTrigger>
+              <TabsTrigger value="messages" className="gap-1.5"><MessageSquareText className="size-4" />Messages</TabsTrigger>
+              <TabsTrigger value="reports" className="gap-1.5"><Activity className="size-4" />My Reports</TabsTrigger>
+            </TabsList>
+          </div>
+          <TabsContent value="acquisition" className="mx-auto max-w-xl">
           {canAcquireScans(portal) && <Panel title="Acquisition" icon={<FileUp className="size-4" />}>
             <div className="space-y-3">
-              <div className="space-y-1.5">
-                <Label htmlFor="pid">Patient ID</Label>
-                <Input id="pid" value={patientId} onChange={(e) => setPatientId(e.target.value)} className="font-mono" />
+              <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+                Your patient ID <span className="ml-1 font-mono text-sm text-foreground">{myPatientId || "…"}</span>
+                <span className="block">Assigned automatically. Each report you run gets its own report ID.</span>
               </div>
               <button
                 type="button"
@@ -469,14 +516,13 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               </Button>
             </div>
           </Panel>}
-          {priorityPanel}
-        </div>
-        <div className="min-w-0 space-y-4">
-          {explainPanel}
-          <MessageCenter portal="patient" cases={logs} />
-          {auditPanel}
-          <p className="text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
-        </div>
+          </TabsContent>
+          <TabsContent value="priority" className="mx-auto max-w-xl">{priorityPanel}</TabsContent>
+          <TabsContent value="explain">{explainPanel}</TabsContent>
+          <TabsContent value="messages" className="mx-auto max-w-3xl"><MessageCenter portal="patient" cases={logs} /></TabsContent>
+          <TabsContent value="reports">{auditPanel}</TabsContent>
+        </Tabs>
+        <p className="mt-4 text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
       </main>
       )}
     </div>

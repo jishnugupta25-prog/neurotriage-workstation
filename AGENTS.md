@@ -37,3 +37,5 @@ use the editor.
 - PDF text goes through the report's measure-then-advance helpers (section/table/para) and WinAnsi glyph cleaning; never place raw text at fixed offsets, or lines collide.
 - Image findings come from `analyzeArrays` (Grad-CAM region ∩ contralateral HU difference); report numbers must be computed, never hard-coded.
 - The staff account staff@neurotriage.app was provisioned once from the STAFF_PASSWORD secret via the admin client; never put staff passwords in code or chat, and grant staff only by inserting into user_roles server-side.
+- Patient and report IDs are assigned by the `prediction_logs` BEFORE INSERT trigger (`patient_code(user_id)`, `report_id` from case_number); the client never sends them, and `patientCode` in src/lib/portal-access.ts only mirrors the format for display. Why: IDs must be unique and unspoofable.
+- Per-patient counts come from the security-invoker view `patient_report_summary`, not from client-side grouping of the 200-row log list.

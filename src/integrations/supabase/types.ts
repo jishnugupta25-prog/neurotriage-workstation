@@ -30,6 +30,7 @@ export type Database = {
           patient_id: string
           predicted_class: string
           probabilities: NonNullable<Json>
+          report_id: string | null
           triage_priority: string
           uncertainty_std: number
           user_id: string | null
@@ -47,9 +48,10 @@ export type Database = {
           id?: string
           needs_manual_review?: boolean
           original_b64?: string
-          patient_id: string
+          patient_id?: string
           predicted_class: string
           probabilities?: NonNullable<Json>
+          report_id?: string | null
           triage_priority: string
           uncertainty_std: number
           user_id?: string | null
@@ -69,6 +71,7 @@ export type Database = {
           patient_id?: string
           predicted_class?: string
           probabilities?: NonNullable<Json>
+          report_id?: string | null
           triage_priority?: string
           uncertainty_std?: number
           user_id?: string | null
@@ -132,7 +135,17 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      patient_report_summary: {
+        Row: {
+          critical_count: number | null
+          last_report_at: string | null
+          patient_id: string | null
+          report_count: number | null
+          user_id: string | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
     }
     Functions: {
       has_role: {
@@ -142,6 +155,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      patient_code: { Args: { _user_id: string }; Returns: string }
     }
     Enums: {
       app_role: "staff" | "patient"

@@ -12,6 +12,7 @@ import { Label } from "@/components/ui/label";
 export type MessageCase = {
   id: string;
   case_number: number;
+  report_id?: string | null;
   patient_id: string;
   user_id?: string | null;
 };
@@ -69,7 +70,7 @@ export function MessageCenter({
   });
 
   const messages = messagesQuery.data ?? [];
-  const caseNumber = (caseId: string) => cases.find((item) => item.id === caseId)?.case_number;
+  const caseNumber = (caseId: string) => { const c = cases.find((item) => item.id === caseId); return c ? c.report_id ?? `Case #${c.case_number}` : undefined; };
 
   return (
     <section className="rounded-lg border border-border bg-card p-4" aria-label={isStaff ? "Private patient messaging" : "Messages from your care team"}>
@@ -84,7 +85,7 @@ export function MessageCenter({
             <>
               <div className="flex items-start gap-2 rounded-md border border-primary/25 bg-primary/5 p-3 text-xs text-muted-foreground">
                 <LockKeyhole className="mt-0.5 size-4 shrink-0 text-primary" />
-                <p>Only <span className="font-medium text-foreground">{activeCase.patient_id}</span> and authorized staff can see this conversation about Case #{activeCase.case_number}.</p>
+                <p>Only <span className="font-medium text-foreground">{activeCase.patient_id}</span> and authorized staff can see this conversation about {activeCase.report_id ?? `Case #${activeCase.case_number}`}.</p>
               </div>
               {activeCase.user_id ? (
                 <form onSubmit={(event: React.FormEvent) => { event.preventDefault(); send.mutate(); }} className="space-y-2">
@@ -125,7 +126,7 @@ export function MessageCenter({
             <div className="mb-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-muted-foreground">
               <span className="font-medium text-primary">
                 {isStaff ? "You" : "NeuroTriage care team"}
-                {!isStaff && caseNumber(item.case_id) !== undefined ? ` · Case #${caseNumber(item.case_id)}` : ""}
+                {!isStaff && caseNumber(item.case_id) !== undefined ? ` · ${caseNumber(item.case_id)}` : ""}
               </span>
               <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
             </div>

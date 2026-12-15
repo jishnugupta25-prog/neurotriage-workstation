@@ -36,6 +36,13 @@
       "when": 1797167190593,
       "tag": "0004_prevent_staff_scan_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797339203260,
+      "tag": "0005_auto_patient_and_report_ids",
+      "breakpoints": true
     }
   ]
 }

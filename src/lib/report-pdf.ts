@@ -3,7 +3,7 @@
 import { analyzeImages, clinicalImpression, CLASSES, needsManualReview, type ImageAnalysis } from "./triage";
 
 export type ReportRecord = {
-  id: string; case_number: number; patient_id: string; filename: string; predicted_class: string;
+  id: string; case_number: number; report_id?: string | null; patient_id: string; filename: string; predicted_class: string;
   confidence: number; uncertainty_std: number; triage_priority: string; probabilities: Record<string, number>;
   dicom_meta: Record<string, unknown>; original_b64: string; gradcam_b64: string; needs_manual_review: boolean;
   clinician_verified_label: string | null; clinician_notes: string | null; created_at: string;
@@ -106,7 +106,7 @@ export async function downloadReportPdf(rec: ReportRecord, overlay?: { original:
   setText(14, true, [15, 30, 55]);
   doc.text("NEUROTRIAGE AI — HEAD CT STROKE ANALYSIS REPORT", W / 2, y, { align: "center" }); y += 5;
   setText(8, false, [100, 110, 125]);
-  doc.text(`Generated ${new Date().toLocaleString()}  ·  Report ID ${rec.id}`, W / 2, y, { align: "center" }); y += 5;
+  doc.text(`Generated ${new Date().toLocaleString()}  ·  Record ${rec.id}`, W / 2, y, { align: "center" }); y += 5;
 
   // Priority banner (two lines so long labels never collide)
   const col: [number, number, number] = rec.triage_priority.startsWith("STAT") ? [196, 32, 42] : rec.triage_priority === "URGENT" ? [214, 138, 8] : [18, 140, 96];
@@ -126,7 +126,7 @@ export async function downloadReportPdf(rec: ReportRecord, overlay?: { original:
   section("Patient & Study Metadata");
   const m = rec.dicom_meta;
   const meta: [string, string][] = [
-    ["Case #", String(rec.case_number)],
+    ["Report ID", rec.report_id ?? `Case #${rec.case_number}`],
     ["Patient ID", rec.patient_id],
     ["Filename", rec.filename],
     ["Timestamp", new Date(rec.created_at).toLocaleString()],
@@ -214,8 +214,8 @@ export async function downloadReportPdf(rec: ReportRecord, overlay?: { original:
     doc.setPage(p);
     doc.setDrawColor(210, 216, 224); doc.setLineWidth(0.2); doc.line(M, H - 12, W - M, H - 12);
     setText(7, false, [120, 128, 140]);
-    doc.text(`NeuroTriage AI · Case #${rec.case_number} · ${rec.patient_id}`, M, H - 8);
+    doc.text(`NeuroTriage AI · ${rec.report_id ?? `Case #${rec.case_number}`} · ${rec.patient_id}`, M, H - 8);
     doc.text(`Page ${p} of ${pages}`, W - M, H - 8, { align: "right" });
   }
-  doc.save(`NeuroTriage_Case${rec.case_number}_${rec.patient_id}.pdf`);
+  doc.save(`NeuroTriage_${rec.report_id ?? `Case${rec.case_number}`}_${rec.patient_id}.pdf`);
 }
