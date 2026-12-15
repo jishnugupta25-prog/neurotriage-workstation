@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Brain, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, Settings2, ShieldCheck, Users } from "lucide-react";
+import { Activity, AlertTriangle, Brain, CheckCircle2, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, Settings2, ShieldCheck, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -57,12 +57,6 @@ const PRIORITY_STYLE: Record<string, string> = {
   ROUTINE: "bg-routine text-routine-foreground",
 };
 
-const SAMPLES: { kind: SampleKind; label: string }[] = [
-  { kind: "hemorrhage", label: "Acute Hemorrhage" },
-  { kind: "ischemic", label: "Early Ischemic Infarct" },
-  { kind: "normal", label: "Normal" },
-];
-
 const dataUrl = (b64: string) => (b64.startsWith("data:") ? b64 : `data:image/png;base64,${b64}`);
 
 export function Workstation({ portal }: { portal: "patient" | "staff" }) {
@@ -96,7 +90,8 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const [mode, setMode] = useState<Mode>("sim");
   const [apiUrl, setApiUrl] = useState("http://localhost:8000/api/v1");
   const [file, setFile] = useState<File | null>(null);
-  const [sample, setSample] = useState<SampleKind | null>(null);
+  const [doneNotice, setDoneNotice] = useState<{ reportId: string; unseen: string[] } | null>(null);
+  const openTab = (t: string) => { setTab(t); setDoneNotice((n) => (n ? { ...n, unseen: n.unseen.filter((x) => x !== t) } : n)); };
   const [active, setActive] = useState<CaseRecord | null>(null);
   const [rank, setRank] = useState(1);
   const [win, setWin] = useState<WindowKey>("brain");
@@ -148,7 +143,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const runTriage = useMutation({
     mutationFn: async () => {
       if (!canAcquireScans(portal)) throw new Error("Staff accounts cannot upload scans or run CT triage");
-      if (!file && !sample) throw new Error("Upload a scan or pick a sample CT");
+      if (!file) throw new Error("Upload a CT scan first");
       let row: Omit<ReportRecord, "id" | "case_number" | "created_at" | "patient_id" | "report_id">;
       if (mode === "live") {
         if (!file) throw new Error("Live mode needs an uploaded file");
@@ -171,9 +166,9 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
           needs_manual_review: needsManualReview(conf, std), clinician_verified_label: null, clinician_notes: null,
         };
       } else {
-        const name = file?.name ?? `sample_${sample}_axial.dcm`;
+        const name = file.name;
         const seedNum = hashString(name + myPatientId + Date.now());
-        const kind: SampleKind = sample ?? (["hemorrhage", "ischemic", "normal"] as const)[hashString(name) % 3] ?? "normal";
+        const kind: SampleKind = (["hemorrhage", "ischemic", "normal"] as const)[hashString(name) % 3] ?? "normal";
         const sim = simulatePrediction(kind, seedNum);
         const tc = topClass(sim.probs);
         const { hu, lesion } = huField(kind, seedNum, 1);
@@ -189,7 +184,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       if (error) throw new Error(error.message);
       return data as unknown as CaseRecord;
     },
-    onSuccess: (rec) => { setActive(rec); setTab("priority"); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Report ${rec.report_id ?? `#${rec.case_number}`}: ${rec.triage_priority}`); },
+    onSuccess: (rec) => { setActive(rec); setFile(null); setTab("priority"); setDoneNotice({ reportId: rec.report_id ?? `#${rec.case_number}`, unseen: ["explain", "reports"] }); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Analysis complete: report ${rec.report_id ?? `#${rec.case_number}`} is ready`); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -230,7 +225,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   }
 
   async function inspect(id: string) {
-    try { setActive(await fetchRecord(id)); setDetailOpen(true); if (!isStaff) setTab("priority"); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
+    try { setActive(await fetchRecord(id)); setDetailOpen(true); if (!isStaff) openTab("priority"); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
   }
 
   const filtered = useMemo(
@@ -378,6 +373,13 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
           </Panel>
   );
 
+  const doneBanner = doneNotice && (
+    <div role="status" className="mb-3 flex items-center gap-2 rounded-md border border-primary/40 bg-primary/10 px-3 py-2 text-sm">
+      <CheckCircle2 className="size-4 shrink-0 text-primary" />
+      <span className="min-w-0 flex-1">Analysis complete. Report <span className="font-mono">{doneNotice.reportId}</span> is ready.</span>
+      <Button variant="ghost" size="sm" className="h-7 shrink-0 px-2" onClick={() => setDoneNotice(null)}>Dismiss</Button>
+    </div>
+  );
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="border-b border-border bg-card/60 backdrop-blur-sm">
@@ -388,11 +390,6 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               <h1 className="text-lg font-semibold tracking-tight">NeuroTriage AI</h1>
               <p className="text-xs text-muted-foreground">{isStaff ? "Staff Portal · All patient cases" : "Patient Portal · My scans & reports"}</p>
             </div>
-          </div>
-          <div className="flex flex-wrap gap-1.5">
-            {["3-Channel HU Windowing", "DenseNet-121", "Grad-CAM XAI", "MC Dropout"].map((b) => (
-              <Badge key={b} variant="outline" className="border-primary/30 font-mono text-[10px] text-primary">{b}</Badge>
-            ))}
           </div>
           <div className="ml-auto flex items-center gap-2">
             {canAcquireScans(portal) && <Dialog>
@@ -473,54 +470,41 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       </main>
       ) : (
       <main className="mx-auto max-w-[1200px] p-4">
-        <Tabs value={tab} onValueChange={setTab}>
+        <Tabs value={tab} onValueChange={openTab}>
           <div className="overflow-x-auto pb-1">
             <TabsList className="h-auto w-max min-w-full justify-start gap-1 p-1">
               <TabsTrigger value="acquisition" className="gap-1.5"><FileUp className="size-4" />Acquisition</TabsTrigger>
               <TabsTrigger value="priority" className="gap-1.5"><AlertTriangle className="size-4" />Triage Priority</TabsTrigger>
-              <TabsTrigger value="explain" className="gap-1.5"><Brain className="size-4" />Visual Explainability</TabsTrigger>
+              <TabsTrigger value="explain" className="gap-1.5"><Brain className="size-4" />Visual Explainability{doneNotice?.unseen.includes("explain") && <span className="size-2 rounded-full bg-primary" aria-label="New result" />}</TabsTrigger>
               <TabsTrigger value="messages" className="gap-1.5"><MessageSquareText className="size-4" />Messages</TabsTrigger>
-              <TabsTrigger value="reports" className="gap-1.5"><Activity className="size-4" />My Reports</TabsTrigger>
+              <TabsTrigger value="reports" className="gap-1.5"><Activity className="size-4" />My Reports{doneNotice?.unseen.includes("reports") && <span className="size-2 rounded-full bg-primary" aria-label="New result" />}</TabsTrigger>
             </TabsList>
           </div>
           <TabsContent value="acquisition" className="mx-auto max-w-xl">
           {canAcquireScans(portal) && <Panel title="Acquisition" icon={<FileUp className="size-4" />}>
             <div className="space-y-3">
-              <div className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                Your patient ID <span className="ml-1 font-mono text-sm text-foreground">{myPatientId || "…"}</span>
-                <span className="block">Assigned automatically. Each report you run gets its own report ID.</span>
-              </div>
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { setFile(f); setSample(null); } }}
+                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { setFile(f); } }}
                 className="w-full rounded-md border border-dashed border-border bg-muted/40 p-5 text-center text-sm transition-colors hover:border-primary/60"
               >
                 <FileUp className="mx-auto mb-1 size-5 text-muted-foreground" />
                 {file ? <span className="font-mono text-xs">{file.name}</span> : <span className="text-muted-foreground">Drop or browse .dcm, .png, .jpg, .zip</span>}
               </button>
               <input ref={fileRef} type="file" accept=".dcm,.png,.jpg,.jpeg,.zip" className="hidden" aria-label="Upload CT scan"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); setSample(null); } }} />
-              <div>
-                <p className="mb-1.5 text-xs text-muted-foreground">Sample CT presets{mode === "live" && " (simulator only)"}</p>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {SAMPLES.map((s) => (
-                    <Button key={s.kind} variant={sample === s.kind ? "default" : "secondary"} size="sm" className="h-auto whitespace-normal py-1.5 text-xs"
-                      aria-pressed={sample === s.kind} disabled={mode === "live"} onClick={() => { setSample(s.kind); setFile(null); }}>{s.label}</Button>
-                  ))}
-                </div>
-              </div>
+                onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); } }} />
               <Button className="w-full" onClick={() => runTriage.mutate()} disabled={runTriage.isPending}>
                 {runTriage.isPending ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}Run AI Triage
               </Button>
             </div>
           </Panel>}
           </TabsContent>
-          <TabsContent value="priority" className="mx-auto max-w-xl">{priorityPanel}</TabsContent>
-          <TabsContent value="explain">{explainPanel}</TabsContent>
+          <TabsContent value="priority" className="mx-auto max-w-xl">{doneBanner}{priorityPanel}</TabsContent>
+          <TabsContent value="explain">{doneBanner}{explainPanel}</TabsContent>
           <TabsContent value="messages" className="mx-auto max-w-3xl"><MessageCenter portal="patient" cases={logs} /></TabsContent>
-          <TabsContent value="reports">{auditPanel}</TabsContent>
+          <TabsContent value="reports">{doneBanner}{auditPanel}</TabsContent>
         </Tabs>
         <p className="mt-4 text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
       </main>
