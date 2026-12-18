@@ -18,5 +18,6 @@ export const assistantInput = z.object({
 export const ASSISTANT_SUGGESTIONS = [
   "What does my latest report mean?",
   "What is a head CT scan and is it safe?",
-  "What does Triage Priority tell me?",
+  "What symptoms and warning signs should I watch for?",
+  "What remedies and care help with my report's finding?",
 ];
