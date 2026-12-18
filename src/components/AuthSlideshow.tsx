@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useVisitStart } from "@/hooks/use-quote-start";
 import { SIGN_IN_PHOTOS } from "@/lib/section-photos";
 
-const SLIDE_MS = 6000;
+const SLIDE_MS = 4000;
 const total = SIGN_IN_PHOTOS.length;
 
 /** Sign-in photos that swipe sideways on their own; the first photo changes on every visit. */
@@ -10,9 +10,8 @@ export function AuthSlideshow() {
   const start = useVisitStart("nt-signin-photo-start", total);
   const [step, setStep] = useState(0);
 
-  // No pause button, at the owner's request. Visitors who prefer reduced motion keep one still photo.
+  // Always plays and has no pause button, at the owner's request. With reduced motion the photos fade instead of sliding (styles.css).
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setInterval(() => setStep((s) => s + 1), SLIDE_MS);
     return () => window.clearInterval(id);
   }, []);
