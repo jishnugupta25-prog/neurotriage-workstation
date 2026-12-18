@@ -14,6 +14,28 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_settings: {
+        Row: {
+          api_url: string
+          id: boolean
+          inference_mode: string
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          api_url?: string
+          id?: boolean
+          inference_mode?: string
+          updated_at?: string
+        }
+        Update: {
+          api_url?: string
+          id?: boolean
+          inference_mode?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       prediction_logs: {
         Row: {
           case_number: number
@@ -31,9 +53,11 @@ export type Database = {
           predicted_class: string
           probabilities: NonNullable<Json>
           report_id: string | null
+          symptom_onset_at: string | null
           triage_priority: string
           uncertainty_std: number
           user_id: string | null
+          verified_at: string | null
         }
         ComputedFields: never
         Insert: {
@@ -52,9 +76,11 @@ export type Database = {
           predicted_class: string
           probabilities?: NonNullable<Json>
           report_id?: string | null
+          symptom_onset_at?: string | null
           triage_priority: string
           uncertainty_std: number
           user_id?: string | null
+          verified_at?: string | null
         }
         Update: {
           case_number?: number
@@ -72,9 +98,11 @@ export type Database = {
           predicted_class?: string
           probabilities?: NonNullable<Json>
           report_id?: string | null
+          symptom_onset_at?: string | null
           triage_priority?: string
           uncertainty_std?: number
           user_id?: string | null
+          verified_at?: string | null
         }
         Relationships: []
       }
@@ -83,26 +111,32 @@ export type Database = {
           case_id: string
           created_at: string
           id: string
+          kind: string
           message: string
           patient_user_id: string
           staff_user_id: string
+          verified_label: string | null
         }
         ComputedFields: never
         Insert: {
           case_id: string
           created_at?: string
           id?: string
+          kind?: string
           message: string
           patient_user_id: string
           staff_user_id: string
+          verified_label?: string | null
         }
         Update: {
           case_id?: string
           created_at?: string
           id?: string
+          kind?: string
           message?: string
           patient_user_id?: string
           staff_user_id?: string
+          verified_label?: string | null
         }
         Relationships: [
           {

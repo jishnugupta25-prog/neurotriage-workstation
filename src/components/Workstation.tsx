@@ -1,33 +1,34 @@
-import type React from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Brain, CheckCircle2, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, Settings2, ShieldCheck, Users } from "lucide-react";
+import { Activity, AlertTriangle, Brain, CheckCircle2, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, ShieldCheck, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Slider } from "@/components/ui/slider";
 import { Label } from "@/components/ui/label";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  CLASSES, WINDOWS, hashString, huField, needsManualReview, priorityFor, renderGradcam,
-  renderWindowed, rewindowImage, simulatePrediction, topClass, type SampleKind, type WindowKey,
+  CLASSES, hashString, huField, needsManualReview, needsTriageTimer, priorityFor, renderGradcam,
+  renderWindowed, simulatePrediction, topClass, verificationStatus, type SampleKind, type VerificationStatus,
 } from "@/lib/triage";
 import { downloadReportPdf, type ReportRecord } from "@/lib/report-pdf";
 import { BrandLogo } from "@/components/BrandLogo";
 import { MessageCenter } from "@/components/MessageCenter";
 import { canAcquireScans, patientCode } from "@/lib/portal-access";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Panel } from "@/components/Panel";
+import { CompactPreview, ExplainPanel } from "@/components/ScanViewer";
+import { Elapsed, TriageTimerPanel, WindowBadge } from "@/components/TriageTimer";
+import { EngineSettingsButton, engineQuery } from "@/components/EngineSettings";
 
-const LIST_COLS = "id,case_number,report_id,patient_id,user_id,filename,predicted_class,confidence,uncertainty_std,triage_priority,needs_manual_review,clinician_verified_label,created_at";
+const LIST_COLS = "id,case_number,report_id,patient_id,user_id,filename,predicted_class,confidence,uncertainty_std,triage_priority,needs_manual_review,clinician_verified_label,symptom_onset_at,created_at";
 type CaseRecord = ReportRecord & { user_id: string | null };
 type PatientSummary = { patient_id: string | null; user_id: string | null; report_count: number | null; last_report_at: string | null; critical_count: number | null };
-type ListRow = Pick<ReportRecord, "id" | "case_number" | "patient_id" | "filename" | "predicted_class" | "confidence" | "uncertainty_std" | "triage_priority" | "needs_manual_review" | "clinician_verified_label" | "created_at"> & { user_id: string | null; report_id: string | null };
+type ListRow = Pick<ReportRecord, "id" | "case_number" | "patient_id" | "filename" | "predicted_class" | "confidence" | "uncertainty_std" | "triage_priority" | "needs_manual_review" | "clinician_verified_label" | "created_at"> & { user_id: string | null; report_id: string | null; symptom_onset_at: string | null };
 
 export const logsQuery = queryOptions({
   queryKey: ["prediction_logs"],
@@ -47,16 +48,22 @@ async function fetchRecord(id: string): Promise<CaseRecord> {
 
 
 
-type Mode = "live" | "sim";
-type TopSlice = { rank: number; slice_index: number; stroke_prob: number; original_b64?: string; gradcam_b64?: string };
-
 const PRIORITY_STYLE: Record<string, string> = {
   "STAT / CRITICAL": "bg-critical text-critical-foreground",
   URGENT: "bg-urgent text-urgent-foreground",
   ROUTINE: "bg-routine text-routine-foreground",
 };
 
-const dataUrl = (b64: string) => (b64.startsWith("data:") ? b64 : `data:image/png;base64,${b64}`);
+const VERIFY_STYLE: Record<VerificationStatus, string> = {
+  Pending: "border-urgent/50 bg-urgent/10 text-urgent",
+  Confirmed: "border-routine/50 bg-routine/10 text-routine",
+  Amended: "border-primary/50 bg-primary/10 text-primary",
+};
+
+function VerifyBadge({ predicted, verified }: { predicted: string; verified: string | null }) {
+  const status = verificationStatus(predicted, verified);
+  return <span className={`rounded border px-1.5 py-0.5 text-[10px] font-semibold ${VERIFY_STYLE[status]}`} title={verified ?? "Awaiting radiologist review"}>{status}</span>;
+}
 
 export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const [detailOpen, setDetailOpen] = useState(false);
@@ -86,71 +93,34 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
     void navigate({ to: "/auth", replace: true });
   }
   const { data: logs } = useSuspenseQuery(logsQuery);
-  const [mode, setMode] = useState<Mode>("sim");
-  const [apiUrl, setApiUrl] = useState("http://localhost:8000/api/v1");
   const [file, setFile] = useState<File | null>(null);
   const [doneNotice, setDoneNotice] = useState<{ reportId: string; unseen: string[] } | null>(null);
   const openTab = (t: string) => { setTab(t); setDoneNotice((n) => (n ? { ...n, unseen: n.unseen.filter((x) => x !== t) } : n)); };
   const [active, setActive] = useState<CaseRecord | null>(null);
-  const [rank, setRank] = useState(1);
-  const [win, setWin] = useState<WindowKey>("brain");
-  const [opacity, setOpacity] = useState(55);
   const [search, setSearch] = useState("");
   const [prioFilter, setPrioFilter] = useState("all");
-  const [view, setView] = useState<{ ct: string; cam: string } | null>(null);
   const [verLabel, setVerLabel] = useState("");
   const [notes, setNotes] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    const m = localStorage.getItem("nt_mode"); const u = localStorage.getItem("nt_api");
-    if (m === "live" || m === "sim") setMode(m);
-    if (u) setApiUrl(u);
-  }, []);
-  useEffect(() => { localStorage.setItem("nt_mode", mode); localStorage.setItem("nt_api", apiUrl); }, [mode, apiUrl]);
-
-  useEffect(() => {
     setVerLabel(active?.clinician_verified_label ?? active?.predicted_class ?? "");
     setNotes(active?.clinician_notes ?? "");
-    setRank(1);
   }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Render the viewer images for the active case, slice rank and HU window.
-  useEffect(() => {
-    if (!active) { setView(null); return; }
-    let cancelled = false;
-    const meta = active.dicom_meta;
-    const kindMeta = meta["seed"];
-    (async () => {
-      let out: { ct: string; cam: string };
-      if (typeof kindMeta === "string") {
-        const kind = kindMeta as SampleKind;
-        const seedNum = typeof meta["seed_num"] === "number" ? meta["seed_num"] : hashString(active.patient_id);
-        const { hu, lesion } = huField(kind, seedNum, rank);
-        out = { ct: renderWindowed(hu, win), cam: renderGradcam(kind, lesion) };
-      } else {
-        const slices = (meta["top_slices"] as TopSlice[] | undefined) ?? [];
-        const s = slices.find((x) => x.rank === rank);
-        const ct0 = dataUrl(s?.original_b64 || active.original_b64);
-        out = { ct: await rewindowImage(ct0, win), cam: dataUrl(s?.gradcam_b64 || active.gradcam_b64) };
-      }
-      if (!cancelled) setView(out);
-    })().catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [active, rank, win]);
 
   const runTriage = useMutation({
     mutationFn: async () => {
       if (!canAcquireScans(portal)) throw new Error("Staff accounts cannot upload scans or run CT triage");
       if (!file) throw new Error("Upload a CT scan first");
+      const { mode, apiUrl } = await qc.fetchQuery(engineQuery);
       let row: Omit<ReportRecord, "id" | "case_number" | "created_at" | "patient_id" | "report_id">;
       if (mode === "live") {
         if (!file) throw new Error("Live mode needs an uploaded file");
         const fd = new FormData(); fd.append("file", file); fd.append("patient_id", myPatientId);
         let res: Response;
         try { res = await fetch(`${apiUrl.replace(/\/$/, "")}/predict`, { method: "POST", body: fd }); }
-        catch { throw new Error(`Could not reach the inference server at ${apiUrl}`); }
-        if (!res.ok) throw new Error(`Inference server returned ${res.status}`);
+        catch { throw new Error("The analysis service is not reachable right now. Please try again shortly."); }
+        if (!res.ok) throw new Error("The analysis service could not process this scan. Please try again shortly.");
         const j = (await res.json()) as Record<string, unknown>;
         const probs = (j["probabilities"] as Record<string, number>) ?? {};
         const tc = topClass(probs);
@@ -194,14 +164,15 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       if (error) throw new Error(error.message);
       return data as unknown as CaseRecord;
     },
-    onSuccess: (rec) => { setActive(rec); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success("Clinician verification saved"); },
+    onSuccess: (rec) => { setActive(rec); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); qc.invalidateQueries({ queryKey: ["staff_messages"] }); toast.success(rec.user_id ? "Verification saved and sent to the patient's messages" : "Clinician verification saved"); },
     onError: (e: Error) => toast.error(e.message),
   });
 
   async function downloadPdf(id: string) {
     try {
-      const rec = active?.id === id ? active : await fetchRecord(id);
+      const rec = await fetchRecord(id); // always fresh: verification and onset time can change after the case was opened
       const backendId = rec.dicom_meta["backend_id"];
+      const { mode, apiUrl } = backendId ? await qc.fetchQuery(engineQuery) : { mode: "sim" as const, apiUrl: "" };
       if (mode === "live" && backendId) {
         try {
           const r = await fetch(`${apiUrl.replace(/\/$/, "")}/report/${String(backendId)}`);
@@ -231,7 +202,6 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
     () => logs.filter((r) => `${r.patient_id} ${r.report_id ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (prioFilter === "all" || r.triage_priority === prioFilter)),
     [logs, search, prioFilter],
   );
-  const slices = ((active?.dicom_meta["top_slices"] as TopSlice[] | undefined) ?? []);
   const lowConfidence = active ? needsManualReview(active.confidence, active.uncertainty_std) : false;
 
   const priorityPanel = (
@@ -263,6 +233,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                   })}
                   <p className="font-mono text-[11px] text-muted-foreground">MC Dropout σ = {active.uncertainty_std.toFixed(3)}</p>
                 </div>
+                {!isStaff && <CompactPreview active={active} onOpenViewer={() => openTab("explain")} />}
               </div>
             ) : <p className="text-sm text-muted-foreground">Run an AI triage in Acquisition, or pick a report from My Reports.</p>}
           </Panel>
@@ -283,50 +254,14 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                   <Textarea id="notes" value={notes} onChange={(e) => setNotes(e.target.value)} rows={3} placeholder="Findings, follow-up, consults…" />
                 </div>
                 <Button variant="secondary" className="w-full" onClick={() => verify.mutate()} disabled={verify.isPending || !verLabel}>Save Verification</Button>
-                {active.clinician_verified_label && <p className="text-xs text-routine">Verified as {active.clinician_verified_label}</p>}
+                <p className="text-[11px] text-muted-foreground">Saving sends the verified diagnosis and these notes to this patient's Messages.</p>
+                <p className="flex flex-wrap items-center gap-2 text-xs"><VerifyBadge predicted={active.predicted_class} verified={active.clinician_verified_label} />
+                  {active.clinician_verified_label && <span>{active.clinician_verified_label}{active.verified_at ? ` · ${new Date(active.verified_at).toLocaleString()}` : ""}</span>}</p>
               </div>
             ) : <p className="text-sm text-muted-foreground">No active case.</p>}
           </Panel>
   );
-  const explainPanel = (
-          <Panel title="Visual Explainability" icon={<Brain className="size-4" />}>
-            <div className="mb-3 flex flex-wrap items-center gap-2">
-              <div className="flex rounded-md border border-border p-0.5">
-                {[1, 2, 3].map((r) => {
-                  const s = slices.find((x) => x.rank === r);
-                  return (
-                    <Button key={r} size="sm" variant={rank === r ? "default" : "ghost"} onClick={() => setRank(r)} disabled={!active}>
-                      Top #{r}{s && <span className="ml-1 font-mono text-[10px] opacity-70">s{s.slice_index} · {(s.stroke_prob * 100).toFixed(0)}%</span>}
-                    </Button>
-                  );
-                })}
-              </div>
-              <Select value={win} onValueChange={(v) => setWin(v as WindowKey)}>
-                <SelectTrigger className="w-[270px]" aria-label="HU window"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {(Object.keys(WINDOWS) as (keyof typeof WINDOWS)[]).map((k) => <SelectItem key={k} value={k}>{WINDOWS[k].label}</SelectItem>)}
-                  <SelectItem value="rgb">3-Channel Composite RGB</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Viewer label={`Axial CT · ${win === "rgb" ? "3-Channel Composite RGB" : WINDOWS[win].label}`}>
-                {view && <img src={view.ct} alt="Windowed axial CT slice" className="size-full object-contain" />}
-              </Viewer>
-              <Viewer label="Grad-CAM Spatial Lesion Heatmap">
-                {view && <>
-                  <img src={view.ct} alt="" className="absolute inset-0 size-full object-contain" />
-                  <img src={view.cam} alt="Grad-CAM heatmap" className="absolute inset-0 size-full object-contain mix-blend-screen" style={{ opacity: opacity / 100 }} />
-                </>}
-              </Viewer>
-            </div>
-            <div className="mt-3 flex items-center gap-3">
-              <Label className="shrink-0 text-xs">Heatmap opacity</Label>
-              <Slider value={[opacity]} onValueChange={(v) => setOpacity(v[0] ?? 0)} min={0} max={100} step={1} aria-label="Heatmap opacity" />
-              <span className="w-10 text-right font-mono text-xs">{opacity}%</span>
-            </div>
-          </Panel>
-  );
+  const explainPanel = <ExplainPanel active={active} />;
   const auditPanel = (
           <Panel title={isStaff ? "Diagnostic Audit Log · All Patients" : "My Reports"} icon={<Activity className="size-4" />}>
             {isStaff && <div className="mb-3 flex flex-wrap gap-2">
@@ -348,7 +283,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               <Table className="min-w-[860px] [&_td]:whitespace-nowrap [&_th]:whitespace-nowrap">
                 <TableHeader><TableRow>
                   <TableHead>Report ID</TableHead><TableHead>Patient ID</TableHead><TableHead>Prediction</TableHead><TableHead>Priority</TableHead>
-                  <TableHead>σ</TableHead><TableHead>Verified</TableHead><TableHead>Time</TableHead><TableHead className="text-right">PDF</TableHead>
+                  <TableHead>σ</TableHead><TableHead>Verified</TableHead>{isStaff && <TableHead>Triage timer</TableHead>}<TableHead>Time</TableHead><TableHead className="text-right">PDF</TableHead>
                 </TableRow></TableHeader>
                 <TableBody>
                   {filtered.map((r) => (
@@ -358,14 +293,18 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                       <TableCell>{r.predicted_class} <span className="font-mono text-xs text-muted-foreground">{(r.confidence * 100).toFixed(0)}%</span></TableCell>
                       <TableCell><span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${PRIORITY_STYLE[r.triage_priority] ?? ""}`}>{r.triage_priority}</span></TableCell>
                       <TableCell className={`font-mono text-xs ${r.needs_manual_review ? "text-urgent" : ""}`}>{r.uncertainty_std.toFixed(3)}</TableCell>
-                      <TableCell className="text-xs">{r.clinician_verified_label ?? <span className="text-muted-foreground">Pending</span>}</TableCell>
+                      <TableCell className="text-xs"><span className="flex items-center gap-1.5"><VerifyBadge predicted={r.predicted_class} verified={r.clinician_verified_label} />
+                        {r.clinician_verified_label && r.clinician_verified_label !== r.predicted_class && <span className="text-muted-foreground">{r.clinician_verified_label}</span>}</span></TableCell>
+                      {isStaff && <TableCell className="text-xs">{needsTriageTimer(r.triage_priority)
+                        ? <span className="flex items-center gap-1.5"><Elapsed since={r.created_at} /><WindowBadge onset={r.symptom_onset_at} /></span>
+                        : <span className="text-muted-foreground">-</span>}</TableCell>}
                       <TableCell className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</TableCell>
                       <TableCell className="text-right">
                         <Button size="icon" variant="ghost" aria-label={`Download PDF for report ${r.report_id ?? r.case_number}`} onClick={(e) => { e.stopPropagation(); void downloadPdf(r.id); }}><Download className="size-4" /></Button>
                       </TableCell>
                     </TableRow>
                   ))}
-                  {filtered.length === 0 && <TableRow><TableCell colSpan={8} className="py-6 text-center text-muted-foreground">{isStaff ? "No cases match." : "No reports yet. Run an AI triage to create your first report."}</TableCell></TableRow>}
+                  {filtered.length === 0 && <TableRow><TableCell colSpan={isStaff ? 9 : 8} className="py-6 text-center text-muted-foreground">{isStaff ? "No cases match." : "No reports yet. Run an AI triage to create your first report."}</TableCell></TableRow>}
                 </TableBody>
               </Table>
             </div>
@@ -391,28 +330,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            {canAcquireScans(portal) && <Dialog>
-              <DialogTrigger asChild>
-                <Button variant="outline" size="sm"><Settings2 className="size-4" />{mode === "live" ? "Live FastAPI Backend" : "Built-in Clinical Simulator"}</Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Inference Engine</DialogTitle>
-                  <DialogDescription>Choose where predictions come from. Every result is saved to the audit log.</DialogDescription>
-                </DialogHeader>
-                <RadioGroup value={mode} onValueChange={(v) => setMode(v as Mode)} className="gap-3">
-                  <Label className="flex items-start gap-3 rounded-md border border-border p-3"><RadioGroupItem value="live" className="mt-0.5" />
-                    <span><span className="block font-medium">Live FastAPI Backend</span><span className="text-xs text-muted-foreground">POST /predict to your PyTorch DenseNet-121 server.</span></span></Label>
-                  <Label className="flex items-start gap-3 rounded-md border border-border p-3"><RadioGroupItem value="sim" className="mt-0.5" />
-                    <span><span className="block font-medium">Built-in Clinical Simulator</span><span className="text-xs text-muted-foreground">Synthetic axial CT slices and Grad-CAM overlays, generated in the browser.</span></span></Label>
-                </RadioGroup>
-                <div className="space-y-1.5">
-                  <Label htmlFor="api">API base URL</Label>
-                  <Input id="api" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} disabled={mode !== "live"} className="font-mono text-xs" />
-                </div>
-                <DialogFooter><p className="text-xs text-muted-foreground">Saved in this browser.</p></DialogFooter>
-              </DialogContent>
-            </Dialog>}
+            {isStaff && <EngineSettingsButton />}
             {!isStaff && <Button size="sm" disabled={!active} onClick={() => active && downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>}
             <span className="hidden max-w-[180px] truncate text-xs text-muted-foreground md:inline" title={email}>{email}</span>
             <Button size="sm" variant="ghost" onClick={signOut}><LogOut className="size-4" />Sign out</Button>
@@ -451,11 +369,12 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
           <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
             <DialogHeader>
               <DialogTitle>{active ? `${active.report_id ?? `Case #${active.case_number}`} · ${active.patient_id}` : "Patient report"}</DialogTitle>
-              <DialogDescription>Stroke report, visual explainability and private messages for this patient only.</DialogDescription>
+              <DialogDescription>Stroke report, triage timer, visual explainability and private messages for this patient only.</DialogDescription>
             </DialogHeader>
             {active && <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
               <div className="space-y-4">
                 {priorityPanel}
+                <TriageTimerPanel key={active.id} active={active} onSaved={(rec) => { setActive(rec); void qc.invalidateQueries({ queryKey: logsQuery.queryKey }); }} />
                 {verifyPanel}
                 <Button className="w-full" onClick={() => downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>
               </div>
@@ -509,23 +428,5 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       </main>
       )}
     </div>
-  );
-}
-
-function Panel({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <section className="rounded-lg border border-border bg-card p-4">
-      <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold tracking-widest text-muted-foreground uppercase">{icon}{title}</h2>
-      {children}
-    </section>
-  );
-}
-
-function Viewer({ label, children }: { label: string; children: React.ReactNode }) {
-  return (
-    <figure>
-      <div className="relative aspect-square overflow-hidden rounded-md border border-border bg-viewer">{children}</div>
-      <figcaption className="mt-1.5 font-mono text-[11px] text-muted-foreground">{label}</figcaption>
-    </figure>
   );
 }

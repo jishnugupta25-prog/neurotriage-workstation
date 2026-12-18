@@ -1,12 +1,13 @@
 // Builds the A4 triage report with jsPDF (loaded on demand, browser only).
 // Every text block is measured and wrapped before drawing, and the cursor moves past it, so nothing overlaps.
-import { analyzeImages, clinicalImpression, CLASSES, needsManualReview, type ImageAnalysis } from "./triage";
+import { analyzeImages, clinicalImpression, CLASSES, estimateActivation, formatElapsed, needsManualReview, thrombolysisWindow, verificationStatus, type ImageAnalysis } from "./triage";
 
 export type ReportRecord = {
   id: string; case_number: number; report_id?: string | null; patient_id: string; filename: string; predicted_class: string;
   confidence: number; uncertainty_std: number; triage_priority: string; probabilities: Record<string, number>;
   dicom_meta: Record<string, unknown>; original_b64: string; gradcam_b64: string; needs_manual_review: boolean;
   clinician_verified_label: string | null; clinician_notes: string | null; created_at: string;
+  symptom_onset_at?: string | null; verified_at?: string | null;
 };
 
 const HU_TARGET: Record<string, string> = {
@@ -59,6 +60,7 @@ export async function downloadReportPdf(rec: ReportRecord, overlay?: { original:
   const cam = overlay?.gradcam ?? (rec.gradcam_b64 ? asDataUrl(rec.gradcam_b64) : "");
   const sliceMm = sliceMmOf(rec.dicom_meta);
   const analysis = orig && cam ? await analyzeImages(orig, cam, sliceMm, rec.predicted_class) : null;
+  const estimate = orig && cam ? await estimateActivation(orig, cam) : null;
   const ctImg = orig ? await compose(orig, null) : "";
   const camImg = orig && cam ? await compose(orig, cam) : "";
 
@@ -125,6 +127,8 @@ export async function downloadReportPdf(rec: ReportRecord, overlay?: { original:
   // Metadata
   section("Patient & Study Metadata");
   const m = rec.dicom_meta;
+  const onset = rec.symptom_onset_at ? new Date(rec.symptom_onset_at).getTime() : null;
+  const onsetWindow = onset !== null ? thrombolysisWindow(onset, Date.now()) : null;
   const meta: [string, string][] = [
     ["Report ID", rec.report_id ?? `Case #${rec.case_number}`],
     ["Patient ID", rec.patient_id],
@@ -135,7 +139,9 @@ export async function downloadReportPdf(rec: ReportRecord, overlay?: { original:
     ["Slice Thickness", String(m["slice_thickness"] ?? "N/A")],
     ["Inference Engine", m["engine"] === "simulator" ? "Built-in Clinical Simulator" : "Live FastAPI Backend (DenseNet-121)"],
     ["MC Dropout Uncertainty (σ)", `${rec.uncertainty_std.toFixed(3)} ${rec.needs_manual_review ? "(manual review required)" : "(within tolerance)"}`],
-    ["Clinician Verification", rec.clinician_verified_label ? `Verified — ${rec.clinician_verified_label}${rec.clinician_verified_label !== rec.predicted_class ? " (AI label overridden)" : " (AI label confirmed)"}` : "Pending"],
+    ["Clinician Verification", rec.clinician_verified_label ? `${verificationStatus(rec.predicted_class, rec.clinician_verified_label)} — ${rec.clinician_verified_label}${rec.clinician_verified_label !== rec.predicted_class ? " (AI label overridden)" : " (AI label confirmed)"}${rec.verified_at ? `, ${new Date(rec.verified_at).toLocaleString()}` : ""}` : "Pending"],
+    ["Symptom Onset Time", onset !== null ? new Date(onset).toLocaleString() : "Not recorded"],
+    ["Thrombolytic Window (4.5 h)", onset !== null && onsetWindow ? `Onset to scan upload ${formatElapsed(Math.max(0, new Date(rec.created_at).getTime() - onset))}. At report time: ${onsetWindow.inside ? `INSIDE window, ${formatElapsed(onsetWindow.remainingMs)} remaining` : `OUTSIDE window, ${formatElapsed(onsetWindow.elapsedMs)} since onset`}.` : "Not assessed (no onset time recorded)"],
   ];
   const pairs: string[][] = [];
   for (let i = 0; i < meta.length; i += 2) {
@@ -188,6 +194,7 @@ export async function downloadReportPdf(rec: ReportRecord, overlay?: { original:
     section("Quantitative Image Analysis");
     table([62, 118], analysis.hotspotFound ? [
       ["Laterality", analysis.side === "Midline" ? "Midline" : `${analysis.side} hemisphere`],
+      ...(estimate?.found ? [["Grad-CAM region estimate", `${estimate.hemisphere}, ~${estimate.roiPercent.toFixed(1)}% ROI activation area (bounding box vs head cross-section)`]] : []),
       ["Anatomical region", analysis.region],
       ["Lesion dimensions (in-plane)", `${analysis.axesMm[0]} × ${analysis.axesMm[1]} mm`],
       ["Lesion area on slice", `${analysis.areaMm2} mm²`],

@@ -4,6 +4,8 @@ export type StrokeClass = (typeof CLASSES)[number];
 export type Priority = "STAT / CRITICAL" | "URGENT" | "ROUTINE";
 export type SampleKind = "hemorrhage" | "ischemic" | "normal";
 export type WindowKey = "brain" | "subdural" | "stroke" | "rgb";
+/** A named preset, or a free window level / width chosen with the sliders. */
+export type WindowSpec = WindowKey | { wl: number; ww: number };
 
 export const WINDOWS: Record<Exclude<WindowKey, "rgb">, { wl: number; ww: number; label: string }> = {
   brain: { wl: 40, ww: 80, label: "Brain Window (WL:40 WW:80)" },
@@ -18,6 +20,32 @@ export function priorityFor(cls: string): Priority {
   if (cls === "Hemorrhagic Stroke") return "STAT / CRITICAL";
   if (cls === "Ischemic Stroke") return "URGENT";
   return "ROUTINE";
+}
+
+export type VerificationStatus = "Pending" | "Confirmed" | "Amended";
+/** Pending until a clinician verifies; Confirmed when they agree with the AI label, Amended when they override it. */
+export function verificationStatus(predicted: string, verified: string | null | undefined): VerificationStatus {
+  if (!verified) return "Pending";
+  return verified === predicted ? "Confirmed" : "Amended";
+}
+
+/** Stroke priorities that start the elapsed triage timer. */
+export function needsTriageTimer(priority: string): boolean {
+  return priority === "STAT / CRITICAL" || priority === "URGENT";
+}
+
+export const THROMBOLYSIS_WINDOW_MS = 4.5 * 60 * 60 * 1000;
+/** Time since symptom onset against the 4.5-hour thrombolytic window. */
+export function thrombolysisWindow(onsetMs: number, nowMs: number): { elapsedMs: number; inside: boolean; remainingMs: number } {
+  const elapsedMs = Math.max(0, nowMs - onsetMs);
+  return { elapsedMs, inside: elapsedMs <= THROMBOLYSIS_WINDOW_MS, remainingMs: Math.max(0, THROMBOLYSIS_WINDOW_MS - elapsedMs) };
+}
+
+/** HH:MM:SS; hours keep counting past 99. */
+export function formatElapsed(ms: number): string {
+  const t = Math.max(0, Math.floor(ms / 1000));
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${p(Math.floor(t / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`;
 }
 
 export function needsManualReview(confidence: number, std: number): boolean {
@@ -130,7 +158,7 @@ function newCanvas() {
   return c;
 }
 
-export function renderWindowed(hu: Float32Array, win: WindowKey): string {
+export function renderWindowed(hu: Float32Array, win: WindowSpec): string {
   const c = newCanvas();
   const ctx = c.getContext("2d")!;
   const img = ctx.createImageData(N, N);
@@ -142,7 +170,7 @@ export function renderWindowed(hu: Float32Array, win: WindowKey): string {
       img.data[o + 1] = windowValue(v, 80, 200);
       img.data[o + 2] = windowValue(v, 32, 8);
     } else {
-      const w = WINDOWS[win];
+      const w = typeof win === "string" ? WINDOWS[win] : win;
       const g = windowValue(v, w.wl, w.ww);
       img.data[o] = g; img.data[o + 1] = g; img.data[o + 2] = g;
     }
@@ -178,7 +206,7 @@ export function renderGradcam(kind: SampleKind, lesion: { x: number; y: number; 
 }
 
 /** Approximate windowing for stored 8-bit images: map gray 0..255 to HU -20..120, then re-window. */
-export async function rewindowImage(src: string, win: WindowKey): Promise<string> {
+export async function rewindowImage(src: string, win: WindowSpec): Promise<string> {
   if (win === "brain") return src;
   const im = new Image();
   im.src = src;
@@ -193,7 +221,7 @@ export async function rewindowImage(src: string, win: WindowKey): Promise<string
   for (let i = 0; i < hu.length; i++) {
     const v = hu[i] ?? 0; const o = i * 4;
     if (win === "rgb") { d.data[o] = windowValue(v, 40, 80); d.data[o + 1] = windowValue(v, 80, 200); d.data[o + 2] = windowValue(v, 32, 8); }
-    else { const w = WINDOWS[win]; const g = windowValue(v, w.wl, w.ww); d.data[o] = g; d.data[o + 1] = g; d.data[o + 2] = g; }
+    else { const w = typeof win === "string" ? WINDOWS[win] : win; const g = windowValue(v, w.wl, w.ww); d.data[o] = g; d.data[o + 1] = g; d.data[o + 2] = g; }
   }
   ctx.putImageData(d, 0, 0);
   return c.toDataURL("image/png");
@@ -291,9 +319,40 @@ async function loadPixels(src: string, size: number): Promise<Uint8ClampedArray>
   return ctx.getImageData(0, 0, size, size).data;
 }
 
-/** Browser: analyze a brain-windowed CT image with its Grad-CAM overlay. */
-export async function analyzeImages(ctSrc: string, camSrc: string, sliceMm: number, cls: string, fovMm = 230): Promise<ImageAnalysis> {
-  const S = 256;
+export type ActivationEstimate = {
+  found: boolean;
+  hemisphere: "Left Cerebral Hemisphere" | "Right Cerebral Hemisphere" | "Midline";
+  /** Bounding box of the thresholded Grad-CAM region as a share of the head cross-section, in percent. */
+  roiPercent: number;
+  peakActivation: number;
+};
+
+/**
+ * Affected side and size from the Grad-CAM map alone: threshold at 50% of peak, take the bounding box,
+ * and compare its area with the head cross-section (non-background pixels of the brain-windowed slice).
+ */
+export function activationEstimate(gray: Float32Array, heat: Float32Array, w: number, h: number): ActivationEstimate {
+  let peak = 0;
+  for (let i = 0; i < heat.length; i++) peak = Math.max(peak, heat[i] ?? 0);
+  const none: ActivationEstimate = { found: false, hemisphere: "Midline", roiPercent: 0, peakActivation: round3(peak) };
+  if (peak < 0.5) return none;
+  const thr = 0.5 * peak;
+  let minX = w, maxX = -1, minY = h, maxY = -1, head = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if ((gray[i] ?? 0) > 0) head++;
+    if ((heat[i] ?? 0) < thr) continue;
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  if (maxX < 0) return none;
+  const box = (maxX - minX + 1) * (maxY - minY + 1);
+  const cx = (minX + maxX + 1) / 2;
+  // Radiological convention: image left = patient right.
+  const hemisphere = Math.abs(cx - w / 2) < w * 0.04 ? "Midline" : cx < w / 2 ? "Right Cerebral Hemisphere" : "Left Cerebral Hemisphere";
+  return { found: true, hemisphere, roiPercent: Math.min(100, Math.round((box / (head || w * h)) * 1000) / 10), peakActivation: round3(peak) };
+}
+
+async function loadGrayHeat(ctSrc: string, camSrc: string, S: number): Promise<{ gray: Float32Array; heat: Float32Array }> {
   const [ct, cam] = await Promise.all([loadPixels(ctSrc, S), loadPixels(camSrc, S)]);
   const gray = new Float32Array(S * S), heat = new Float32Array(S * S);
   let hasAlpha = false;
@@ -303,6 +362,20 @@ export async function analyzeImages(ctSrc: string, camSrc: string, sliceMm: numb
     const r = cam[i * 4] ?? 0, b = cam[i * 4 + 2] ?? 0, al = cam[i * 4 + 3] ?? 0;
     heat[i] = hasAlpha ? al / 255 : Math.max(0, (r - b) / 255);
   }
+  return { gray, heat };
+}
+
+/** Browser: hemisphere and ROI share for a brain-windowed CT image with its Grad-CAM overlay. */
+export async function estimateActivation(ctSrc: string, camSrc: string): Promise<ActivationEstimate> {
+  const S = 256;
+  const { gray, heat } = await loadGrayHeat(ctSrc, camSrc, S);
+  return activationEstimate(gray, heat, S, S);
+}
+
+/** Browser: analyze a brain-windowed CT image with its Grad-CAM overlay. */
+export async function analyzeImages(ctSrc: string, camSrc: string, sliceMm: number, cls: string, fovMm = 230): Promise<ImageAnalysis> {
+  const S = 256;
+  const { gray, heat } = await loadGrayHeat(ctSrc, camSrc, S);
   const pol = cls === "Hemorrhagic Stroke" ? "hyper" : cls === "Ischemic Stroke" ? "hypo" : "any";
   return analyzeArrays(gray, heat, S, S, fovMm / S, sliceMm, 3, pol);
 }
