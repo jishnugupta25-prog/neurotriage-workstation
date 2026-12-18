@@ -9,3 +9,7 @@
 - [x] Elapsed triage timer, symptom onset time and 4.5-hour window flag (also in the PDF).
 - [x] WL/WW sliders, Grad-CAM opacity, compare divider, hemisphere + ROI estimate.
 - [x] Inference engine switch moved to a staff-only setting.
+- [x] More colours in light mode, not only blue.
+- [x] Floating patient help assistant limited to CT scan, report and portal questions.
+- [x] Photo and health quote at the top of every patient section.
+- [x] Patient ratings and reviews, shown to other patients and on the sign-in screen.

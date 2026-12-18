@@ -57,6 +57,20 @@
       "when": 1797573826911,
       "tag": "0007_restrict_engine_setting_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797578035971,
+      "tag": "0008_site_reviews",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797578102571,
+      "tag": "0009_site_reviews_policy_speed",
+      "breakpoints": true
     }
   ]
 }

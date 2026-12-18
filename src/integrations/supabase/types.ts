@@ -106,6 +106,37 @@ export type Database = {
         }
         Relationships: []
       }
+      site_reviews: {
+        Row: {
+          created_at: string
+          display_name: string | null
+          id: string
+          rating: number
+          review: string
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          display_name?: string | null
+          id?: string
+          rating: number
+          review: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          display_name?: string | null
+          id?: string
+          rating?: number
+          review?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       staff_messages: {
         Row: {
           case_id: string
@@ -194,6 +225,18 @@ export type Database = {
         Returns: {
           api_url: string
           inference_mode: string
+        }[]
+      }
+      list_site_reviews: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          average_rating: number
+          created_at: string
+          display_name: string
+          id: string
+          rating: number
+          review: string
+          review_count: number
         }[]
       }
       patient_code: { Args: { _user_id: string }; Returns: string }

@@ -12,6 +12,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import brainPhoto from "@/assets/neurotriage-brain-photo.jpg.asset.json";
+import { ReviewsSummary } from "@/components/Reviews";
 import clinicianPhoto from "@/assets/neurotriage-clinician-photo.jpg.asset.json";
 
 export const Route = createFileRoute("/auth")({
@@ -157,6 +158,7 @@ function AuthPage() {
                     {tab === "signup" && <p className="mt-5 text-[13px] leading-relaxed text-muted-foreground">We will email you a link to confirm your address before you can sign in.</p>}
                   </TabsContent>
                 </Tabs>
+                <ReviewsSummary />
               </>
             )}
           </div>
