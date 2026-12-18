@@ -87,9 +87,9 @@ function AuthPage() {
 
   return (
     <div className="min-h-screen bg-background font-ui md:grid md:grid-cols-[minmax(0,1.05fr)_minmax(420px,0.95fr)]">
-      <section className="auth-visual dark relative hidden min-h-screen overflow-hidden text-foreground md:block" aria-label="NeuroTriage clinical imaging">
+      <section className="auth-visual dark sticky top-0 hidden h-screen self-start overflow-hidden text-foreground md:block" aria-label="NeuroTriage clinical imaging">
         <AuthSlideshow />
-        <div className="relative z-10 flex min-h-screen flex-col justify-between p-9 lg:p-12">
+        <div className="relative z-10 flex h-full flex-col justify-between p-9 lg:p-12">
           <div className="flex items-center gap-3">
             <BrandLogo className="size-10" />
             <p className="font-display text-xl font-semibold">NeuroTriage AI</p>
