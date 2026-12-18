@@ -26,6 +26,8 @@ import { canAcquireScans, patientCode } from "@/lib/portal-access";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Panel } from "@/components/Panel";
 import { SectionBanner } from "@/components/SectionBanner";
+import { useQuoteStart } from "@/hooks/use-quote-start";
+import { quoteFor } from "@/lib/quotes";
 import { ReviewsPanel } from "@/components/Reviews";
 import { PatientAssistant } from "@/components/PatientAssistant";
 import imgAcquisition from "@/assets/section-acquisition.jpg.asset.json";
@@ -106,6 +108,8 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   }
   const { data: logs } = useSuspenseQuery(logsQuery);
   const { file, state: scan, choose: chooseScan, clear: clearScan } = useCtUpload();
+  const quoteStart = useQuoteStart();
+  const sectionQuote = (section: number) => (quoteStart === null ? null : quoteFor(quoteStart, section));
   const [doneNotice, setDoneNotice] = useState<{ reportId: string; unseen: string[] } | null>(null);
   const openTab = (t: string) => { setTab(t); setDoneNotice((n) => (n ? { ...n, unseen: n.unseen.filter((x) => x !== t) } : n)); };
   const [active, setActive] = useState<CaseRecord | null>(null);
@@ -417,7 +421,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             </TabsList>
           </div>
           <TabsContent value="acquisition" className="mx-auto max-w-xl">
-          <SectionBanner image={imgAcquisition} alt="CT scanner in a bright hospital imaging room" quote="The greatest wealth is health." author="Virgil" />
+          <SectionBanner image={imgAcquisition} alt="CT scanner in a bright hospital imaging room" quote={sectionQuote(0)} />
           {canAcquireScans(portal) && <Panel title="Acquisition" icon={<FileUp className="size-4" />}>
             <div className="space-y-3">
               <button
@@ -442,10 +446,10 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             </div>
           </Panel>}
           </TabsContent>
-          <TabsContent value="priority" className="mx-auto max-w-xl"><SectionBanner image={imgPriority} alt="Radiologist reviewing head CT images on two monitors" quote="He who has health has hope; and he who has hope has everything." author="Thomas Carlyle" />{doneBanner}{priorityPanel}</TabsContent>
-          <TabsContent value="explain"><SectionBanner image={imgExplain} alt="Doctor pointing at a brain CT slice on a monitor" quote="Wherever the art of medicine is loved, there is also a love of humanity." author="Hippocrates" />{doneBanner}{explainPanel}</TabsContent>
-          <TabsContent value="messages" className="mx-auto max-w-3xl"><SectionBanner image={imgMessages} alt="Doctor talking reassuringly with a patient" quote="The good physician treats the disease; the great physician treats the patient who has the disease." author="William Osler" /><MessageCenter portal="patient" cases={logs} /></TabsContent>
-          <TabsContent value="reports"><SectionBanner image={imgReports} alt="Patient walking in a hospital garden with a physiotherapist" quote="It is health that is real wealth and not pieces of gold and silver." author="Mahatma Gandhi" />{doneBanner}{auditPanel}</TabsContent>
+          <TabsContent value="priority" className="mx-auto max-w-xl"><SectionBanner image={imgPriority} alt="Radiologist reviewing head CT images on two monitors" quote={sectionQuote(1)} />{doneBanner}{priorityPanel}</TabsContent>
+          <TabsContent value="explain"><SectionBanner image={imgExplain} alt="Doctor pointing at a brain CT slice on a monitor" quote={sectionQuote(2)} />{doneBanner}{explainPanel}</TabsContent>
+          <TabsContent value="messages" className="mx-auto max-w-3xl"><SectionBanner image={imgMessages} alt="Doctor talking reassuringly with a patient" quote={sectionQuote(3)} /><MessageCenter portal="patient" cases={logs} /></TabsContent>
+          <TabsContent value="reports"><SectionBanner image={imgReports} alt="Patient walking in a hospital garden with a physiotherapist" quote={sectionQuote(4)} />{doneBanner}{auditPanel}</TabsContent>
         </Tabs>
         <section aria-labelledby="reviews-heading" className="mt-6 border-t border-border pt-4">
           <h2 id="reviews-heading" className="mb-3 text-sm font-semibold text-heading">Ratings and Reviews</h2>
