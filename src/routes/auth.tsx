@@ -119,13 +119,13 @@ function AuthPage() {
           <div className="mx-auto w-full max-w-[400px] py-10">
             {sentTo ? (
               <div className="space-y-4">
-                <h1 className="font-display text-3xl font-semibold">Confirm your email</h1>
+                <h1 className="font-display text-3xl font-semibold text-heading">Confirm your email</h1>
                 <p className="text-[15px] leading-relaxed text-muted-foreground">We sent a confirmation link to <span className="text-foreground">{sentTo}</span>. Open it, then sign in here.</p>
                 <Button variant="secondary" className="h-11 w-full rounded-md text-[15px]" onClick={() => { setSentTo(""); setTab("signin"); }}>Back to sign in</Button>
               </div>
             ) : (
               <>
-                <h1 className="font-display text-[2rem] leading-tight font-semibold">{tab === "signup" ? "Create your account" : tab === "staff" ? "Staff sign in" : "Sign in"}</h1>
+                <h1 className="font-display text-[2rem] leading-tight font-semibold text-heading">{tab === "signup" ? "Create your account" : tab === "staff" ? "Staff sign in" : "Sign in"}</h1>
                 <p className="mt-2 text-[15px] leading-relaxed text-muted-foreground">
                   {tab === "signup" ? "For patients. You will use this account to upload scans and read your reports."
                     : tab === "staff" ? "For radiology staff reviewing patient reports."

@@ -297,8 +297,8 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 <TableBody>
                   {filtered.map((r) => (
                     <TableRow key={r.id} onClick={() => inspect(r.id)} className={`cursor-pointer ${active?.id === r.id ? "bg-primary/10" : ""}`}>
-                      <TableCell className="font-mono text-xs">{r.report_id ?? `#${r.case_number}`}</TableCell>
-                      <TableCell className="font-mono text-xs">{r.patient_id}</TableCell>
+                      <TableCell className="font-mono text-xs text-ident">{r.report_id ?? `#${r.case_number}`}</TableCell>
+                      <TableCell className="font-mono text-xs text-ident">{r.patient_id}</TableCell>
                       <TableCell>{r.predicted_class} <span className="font-mono text-xs text-muted-foreground">{(r.confidence * 100).toFixed(0)}%</span></TableCell>
                       <TableCell><span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${PRIORITY_STYLE[r.triage_priority] ?? ""}`}>{r.triage_priority}</span></TableCell>
                       <TableCell className={`font-mono text-xs ${r.needs_manual_review ? "text-urgent" : ""}`}>{r.uncertainty_std.toFixed(3)}</TableCell>
@@ -334,7 +334,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
           <div className="flex items-center gap-2">
             <BrandLogo className="size-9" />
             <div>
-              <h1 className="text-base font-semibold tracking-tight">NeuroTriage AI</h1>
+              <h1 className="text-base font-semibold tracking-tight text-heading">NeuroTriage AI</h1>
               <p className="text-xs text-muted-foreground">{isStaff ? "Staff Portal · All patient cases" : "Patient Portal · My scans & reports"}</p>
             </div>
           </div>
@@ -361,7 +361,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               <TableBody>
                 {patients.map((x) => (
                   <TableRow key={`${x.patient_id}-${x.user_id}`}>
-                    <TableCell className="font-mono text-xs">{x.patient_id}</TableCell>
+                    <TableCell className="font-mono text-xs text-ident">{x.patient_id}</TableCell>
                     <TableCell className="font-mono">{x.report_count ?? 0}</TableCell>
                     <TableCell className={`font-mono ${x.critical_count ? "text-critical" : ""}`}>{x.critical_count ?? 0}</TableCell>
                     <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{x.last_report_at ? new Date(x.last_report_at).toLocaleString() : "-"}</TableCell>
