@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Brain, CheckCircle2, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, ShieldCheck, Users } from "lucide-react";
+import { Activity, AlertTriangle, Brain, CheckCircle2, Download, FileUp, ListChecks, Loader2, LogOut, MessageSquareText, Search, ShieldCheck, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -77,6 +77,8 @@ function VerifyBadge({ predicted, verified }: { predicted: string; verified: str
 
 export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const [detailOpen, setDetailOpen] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickingId, setPickingId] = useState<string | null>(null);
   const isStaff = portal === "staff";
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -217,6 +219,13 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
     try { setActive(await fetchRecord(id)); setDetailOpen(true); if (!isStaff) openTab("priority"); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
   }
 
+  // Patient picker in Triage Priority: choosing a report shows that report's triage priority in the section.
+  async function pickReport(id: string) {
+    setPickingId(id);
+    try { setActive(await fetchRecord(id)); setPickerOpen(false); } catch (e) { toast.error(e instanceof Error ? e.message : "Load failed"); }
+    finally { setPickingId(null); }
+  }
+
   const filtered = useMemo(
     () => logs.filter((r) => `${r.patient_id} ${r.report_id ?? ""}`.toLowerCase().includes(search.toLowerCase()) && (prioFilter === "all" || r.triage_priority === prioFilter)),
     [logs, search, prioFilter],
@@ -225,6 +234,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
 
   const priorityPanel = (
           <Panel title="Triage Priority" icon={<AlertTriangle className="size-4" />}>
+            {!isStaff && <Button variant="outline" className="mb-3 w-full" onClick={() => setPickerOpen(true)}><ListChecks className="size-4" />Pick from My Reports</Button>}
             {active ? (
               <div className="space-y-3">
                 <div className={`rounded-md px-4 py-3 ${PRIORITY_STYLE[active.triage_priority] ?? ""}`}>
@@ -254,7 +264,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 </div>
                 {!isStaff && <CompactPreview active={active} onOpenViewer={() => openTab("explain")} />}
               </div>
-            ) : <p className="text-sm text-muted-foreground">Run an AI triage in Acquisition, or pick a report from My Reports.</p>}
+            ) : <p className="text-sm text-muted-foreground">{isStaff ? "No active case." : "Run an AI triage in Acquisition, or use Pick from My Reports above to see a report's triage priority."}</p>}
           </Panel>
   );
   const verifyPanel = (
@@ -456,6 +466,31 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
         <p className="mt-4 pb-24 text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
       </main>
       )}
+      {!isStaff && <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-h-[85vh] max-w-lg overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Pick from My Reports</DialogTitle>
+            <DialogDescription>Choose one of your reports to see its triage priority.</DialogDescription>
+          </DialogHeader>
+          {logs.length === 0 ? <p className="py-4 text-center text-sm text-muted-foreground">No reports yet. Run an AI triage in Acquisition to create your first report.</p> : (
+            <ul className="space-y-1.5" aria-label="My reports">
+              {logs.map((r) => (
+                <li key={r.id}>
+                  <button type="button" disabled={pickingId !== null} onClick={() => void pickReport(r.id)} aria-current={active?.id === r.id ? "true" : undefined}
+                    className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors hover:border-primary/60 hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-60 ${active?.id === r.id ? "border-primary/60 bg-primary/10" : "border-border"}`}>
+                    <span className="min-w-0">
+                      <span className="block font-mono text-xs text-ident">{r.report_id ?? `#${r.case_number}`}</span>
+                      <span className="block truncate text-sm">{r.filename}</span>
+                      <span className="block font-mono text-[11px] tabular-nums text-muted-foreground">{new Date(r.created_at).toLocaleString()}</span>
+                    </span>
+                    {pickingId === r.id ? <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" /> : <span className="shrink-0 text-xs text-muted-foreground">{active?.id === r.id ? "Showing" : "View priority"}</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogContent>
+      </Dialog>}
       {!isStaff && <PatientAssistant />}
     </div>
   );
