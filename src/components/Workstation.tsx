@@ -17,6 +17,7 @@ import {
 } from "@/lib/triage";
 import { downloadReportPdf, type ReportRecord } from "@/lib/report-pdf";
 import { BrandLogo } from "@/components/BrandLogo";
+import { useCtUpload } from "@/hooks/use-ct-upload";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { MessageCenter } from "@/components/MessageCenter";
 import { canAcquireScans, patientCode } from "@/lib/portal-access";
@@ -94,7 +95,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
     void navigate({ to: "/auth", replace: true });
   }
   const { data: logs } = useSuspenseQuery(logsQuery);
-  const [file, setFile] = useState<File | null>(null);
+  const { file, state: scan, choose: chooseScan, clear: clearScan } = useCtUpload();
   const [doneNotice, setDoneNotice] = useState<{ reportId: string; unseen: string[] } | null>(null);
   const openTab = (t: string) => { setTab(t); setDoneNotice((n) => (n ? { ...n, unseen: n.unseen.filter((x) => x !== t) } : n)); };
   const [active, setActive] = useState<CaseRecord | null>(null);
@@ -112,7 +113,8 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   const runTriage = useMutation({
     mutationFn: async () => {
       if (!canAcquireScans(portal)) throw new Error("Staff accounts cannot upload scans or run CT triage");
-      if (!file) throw new Error("Upload a CT scan first");
+      if (scan.status === "checking") throw new Error("Still checking the uploaded file");
+      if (!file) throw new Error(scan.status === "rejected" ? "The uploaded file was rejected. Upload a CT scan first" : "Upload a CT scan first");
       const { mode, apiUrl } = await qc.fetchQuery(engineQuery);
       let row: Omit<ReportRecord, "id" | "case_number" | "created_at" | "patient_id" | "report_id">;
       if (mode === "live") {
@@ -154,7 +156,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       if (error) throw new Error(error.message);
       return data as unknown as CaseRecord;
     },
-    onSuccess: (rec) => { setActive(rec); setFile(null); setTab("priority"); setDoneNotice({ reportId: rec.report_id ?? `#${rec.case_number}`, unseen: ["explain", "reports"] }); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Analysis complete: report ${rec.report_id ?? `#${rec.case_number}`} is ready`); },
+    onSuccess: (rec) => { setActive(rec); clearScan(); setTab("priority"); setDoneNotice({ reportId: rec.report_id ?? `#${rec.case_number}`, unseen: ["explain", "reports"] }); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Analysis complete: report ${rec.report_id ?? `#${rec.case_number}`} is ready`); },
     onError: (e: Error) => toast.error(e.message),
   });
 
@@ -407,15 +409,18 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 onDragOver={(e) => e.preventDefault()}
-                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) { setFile(f); } }}
+                onDrop={(e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) void chooseScan(f); }}
                 className="w-full rounded-md border border-dashed border-border bg-muted/40 p-5 text-center text-sm transition-colors hover:border-primary/60"
               >
                 <FileUp className="mx-auto mb-1 size-5 text-muted-foreground" />
-                {file ? <span className="font-mono text-xs">{file.name}</span> : <span className="text-muted-foreground">Drop or browse .dcm, .png, .jpg, .zip</span>}
+                {scan.status === "empty" ? <span className="text-muted-foreground">Drop or browse a CT scan (.dcm, .png, .jpg)</span> : <span className="font-mono text-xs break-all">{scan.name}</span>}
               </button>
-              <input ref={fileRef} type="file" accept=".dcm,.png,.jpg,.jpeg,.zip" className="hidden" aria-label="Upload CT scan"
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) { setFile(f); } }} />
-              <Button className="w-full" onClick={() => runTriage.mutate()} disabled={runTriage.isPending}>
+              <input ref={fileRef} type="file" accept=".dcm,.png,.jpg,.jpeg" className="hidden" aria-label="Upload CT scan"
+                onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void chooseScan(f); }} />
+              {scan.status === "checking" && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" />Checking that this is a CT scan…</p>}
+              {scan.status === "accepted" && <p role="status" className="text-sm text-routine">CT scan confirmed. You can run the analysis.</p>}
+              {scan.status === "rejected" && <p role="alert" className="rounded-md border border-critical/50 bg-critical/10 p-3 text-sm text-critical">{scan.reason}</p>}
+              <Button className="w-full" onClick={() => runTriage.mutate()} disabled={runTriage.isPending || !file}>
                 {runTriage.isPending ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}Run AI Triage
               </Button>
             </div>
