@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { MessageCircleQuestion, X } from "lucide-react";
+import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import helper from "@/assets/assistant-helper.jpg.asset.json";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Conversation, ConversationContent, ConversationScrollButton } from "@/components/ai-elements/conversation";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
@@ -36,9 +37,13 @@ export function PatientAssistant() {
 
   if (!open) {
     return (
-      <Button type="button" onClick={() => setOpen(true)} className="fixed right-4 bottom-4 z-40 h-11 gap-2 rounded-md px-4 shadow-lg" aria-label="Open help assistant">
-        <MessageCircleQuestion className="size-5" />Ask the assistant
-      </Button>
+      <div className="fixed right-4 bottom-4 z-40 flex items-center gap-2">
+        <p aria-hidden="true" className="pointer-events-none rounded-full border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground shadow-lg">I am Happy to Help!</p>
+        <button type="button" onClick={() => setOpen(true)} aria-label="Open help assistant" title="I am Happy to Help!"
+          className="size-16 shrink-0 overflow-hidden rounded-full border-2 border-primary bg-card shadow-lg transition-transform hover:scale-105 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-hidden motion-reduce:transition-none">
+          <img src={helper.url} alt="" width={256} height={256} className="size-full object-cover" />
+        </button>
+      </div>
     );
   }
   return (

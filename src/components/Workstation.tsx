@@ -455,7 +455,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
           <h2 id="reviews-heading" className="mb-3 text-sm font-semibold text-heading">Ratings and Reviews</h2>
           <ReviewsPanel />
         </section>
-        <p className="mt-4 pb-14 text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
+        <p className="mt-4 pb-24 text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
       </main>
       )}
       {!isStaff && <PatientAssistant />}
