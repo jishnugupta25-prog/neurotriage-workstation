@@ -2,7 +2,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { queryOptions, useMutation, useQuery, useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Activity, AlertTriangle, Brain, CheckCircle2, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, ShieldCheck, Star, Users } from "lucide-react";
+import { Activity, AlertTriangle, Brain, CheckCircle2, Download, FileUp, Loader2, LogOut, MessageSquareText, Search, ShieldCheck, Users } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +33,6 @@ import imgPriority from "@/assets/section-priority.jpg.asset.json";
 import imgExplain from "@/assets/section-explain.jpg.asset.json";
 import imgMessages from "@/assets/section-messages.jpg.asset.json";
 import imgReports from "@/assets/section-reports.jpg.asset.json";
-import imgReviews from "@/assets/neurotriage-clinician-photo.jpg.asset.json";
 import { CompactPreview, ExplainPanel } from "@/components/ScanViewer";
 import { Elapsed, TriageTimerPanel, WindowBadge } from "@/components/TriageTimer";
 import { EngineSettingsButton, engineQuery } from "@/components/EngineSettings";
@@ -415,7 +414,6 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               <TabsTrigger value="explain" className="gap-1.5"><Brain className="size-4" />Visual Explainability{doneNotice?.unseen.includes("explain") && <span className="size-2 rounded-full bg-primary" aria-label="New result" />}</TabsTrigger>
               <TabsTrigger value="messages" className="gap-1.5"><MessageSquareText className="size-4" />Messages</TabsTrigger>
               <TabsTrigger value="reports" className="gap-1.5"><Activity className="size-4" />My Reports{doneNotice?.unseen.includes("reports") && <span className="size-2 rounded-full bg-primary" aria-label="New result" />}</TabsTrigger>
-              <TabsTrigger value="reviews" className="gap-1.5"><Star className="size-4" />Reviews</TabsTrigger>
             </TabsList>
           </div>
           <TabsContent value="acquisition" className="mx-auto max-w-xl">
@@ -448,8 +446,11 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
           <TabsContent value="explain"><SectionBanner image={imgExplain} alt="Doctor pointing at a brain CT slice on a monitor" quote="Wherever the art of medicine is loved, there is also a love of humanity." author="Hippocrates" />{doneBanner}{explainPanel}</TabsContent>
           <TabsContent value="messages" className="mx-auto max-w-3xl"><SectionBanner image={imgMessages} alt="Doctor talking reassuringly with a patient" quote="The good physician treats the disease; the great physician treats the patient who has the disease." author="William Osler" /><MessageCenter portal="patient" cases={logs} /></TabsContent>
           <TabsContent value="reports"><SectionBanner image={imgReports} alt="Patient walking in a hospital garden with a physiotherapist" quote="It is health that is real wealth and not pieces of gold and silver." author="Mahatma Gandhi" />{doneBanner}{auditPanel}</TabsContent>
-          <TabsContent value="reviews"><SectionBanner image={imgReviews} alt="Clinician reviewing patient information" quote="Healing is a matter of time, but it is sometimes also a matter of opportunity." author="Hippocrates" /><ReviewsPanel /></TabsContent>
         </Tabs>
+        <section aria-labelledby="reviews-heading" className="mt-6 border-t border-border pt-4">
+          <h2 id="reviews-heading" className="mb-3 text-sm font-semibold text-heading">Ratings and Reviews</h2>
+          <ReviewsPanel />
+        </section>
         <p className="mt-4 pb-14 text-center text-[11px] text-muted-foreground">Clinical decision support only. All findings require confirmation by a qualified radiologist.</p>
       </main>
       )}
