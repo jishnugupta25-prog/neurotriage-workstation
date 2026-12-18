@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import brainPhoto from "@/assets/neurotriage-brain-photo.jpg.asset.json";
 import clinicianPhoto from "@/assets/neurotriage-clinician-photo.jpg.asset.json";
 
@@ -87,7 +88,7 @@ function AuthPage() {
 
   return (
     <div className="min-h-screen bg-background font-ui md:grid md:grid-cols-[minmax(0,1.05fr)_minmax(420px,0.95fr)]">
-      <section className={`auth-visual relative hidden min-h-screen overflow-hidden md:block ${paused ? "auth-paused" : ""}`} aria-label="NeuroTriage clinical imaging">
+      <section className={`auth-visual dark relative hidden text-foreground min-h-screen overflow-hidden md:block ${paused ? "auth-paused" : ""}`} aria-label="NeuroTriage clinical imaging">
         <img src={brainPhoto.url} alt="Detailed anatomical brain model used in neurological education" className="auth-photo absolute inset-0 size-full object-cover" />
         <img src={clinicianPhoto.url} alt="Clinician securely reviewing patient information" className="auth-photo auth-photo-secondary absolute inset-0 size-full object-cover" />
         <div className="auth-scrim absolute inset-0" />
@@ -110,9 +111,10 @@ function AuthPage() {
       </section>
 
       <main className="flex min-h-screen flex-col px-6 py-8 sm:px-12 lg:px-16">
-        <div className="flex items-center gap-3 md:hidden">
-          <BrandLogo className="size-9" />
-          <p className="font-display text-lg font-semibold">NeuroTriage AI</p>
+        <div className="flex items-center gap-3">
+          <BrandLogo className="size-9 md:hidden" />
+          <p className="min-w-0 truncate font-display text-lg font-semibold md:hidden">NeuroTriage AI</p>
+          <ThemeToggle className="ml-auto" />
         </div>
         <div className="flex flex-1 items-center">
           <div className="mx-auto w-full max-w-[400px] py-10">

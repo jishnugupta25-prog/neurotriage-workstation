@@ -17,6 +17,7 @@ import {
 } from "@/lib/triage";
 import { downloadReportPdf, type ReportRecord } from "@/lib/report-pdf";
 import { BrandLogo } from "@/components/BrandLogo";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { MessageCenter } from "@/components/MessageCenter";
 import { canAcquireScans, patientCode } from "@/lib/portal-access";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -333,6 +334,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
             {isStaff && <EngineSettingsButton />}
             {!isStaff && <Button size="sm" disabled={!active} onClick={() => active && downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>}
             <span className="hidden max-w-[180px] truncate text-xs text-muted-foreground md:inline" title={email}>{email}</span>
+            <ThemeToggle />
             <Button size="sm" variant="ghost" onClick={signOut}><LogOut className="size-4" />Sign out</Button>
           </div>
         </div>
