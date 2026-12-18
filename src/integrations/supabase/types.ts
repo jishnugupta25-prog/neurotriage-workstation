@@ -189,6 +189,13 @@ export type Database = {
         }
         Returns: boolean
       }
+      inference_engine: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          api_url: string
+          inference_mode: string
+        }[]
+      }
       patient_code: { Args: { _user_id: string }; Returns: string }
     }
     Enums: {

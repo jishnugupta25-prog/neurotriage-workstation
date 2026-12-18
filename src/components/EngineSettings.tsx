@@ -12,9 +12,24 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 export type EngineMode = "live" | "sim";
 export type EngineSetting = { mode: EngineMode; apiUrl: string };
 
-/** One shared setting for every patient scan; only staff may change it. */
+/**
+ * What a scan needs to run: the active engine, and the server address only while live mode is on.
+ * Comes from the `inference_engine()` database function; the settings table itself is readable by staff only.
+ */
 export const engineQuery = queryOptions({
   queryKey: ["app_settings"],
+  staleTime: 15_000,
+  queryFn: async (): Promise<EngineSetting> => {
+    const { data, error } = await supabase.rpc("inference_engine");
+    if (error) throw new Error("The analysis service settings could not be loaded. Please try again shortly.");
+    const row = data[0];
+    return { mode: row?.inference_mode === "live" ? "live" : "sim", apiUrl: row?.api_url ?? "" };
+  },
+});
+
+/** Full setting, including the saved server address in sandbox mode. Staff only (RLS). */
+const staffEngineQuery = queryOptions({
+  queryKey: ["app_settings", "staff"],
   staleTime: 15_000,
   queryFn: async (): Promise<EngineSetting> => {
     const { data, error } = await supabase.from("app_settings").select("inference_mode,api_url").single();
@@ -27,7 +42,7 @@ const urlSchema = z.string().trim().url("Enter a full server address, starting w
 
 export function EngineSettingsButton() {
   const qc = useQueryClient();
-  const { data } = useQuery(engineQuery);
+  const { data } = useQuery(staffEngineQuery);
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<EngineMode>("sim");
   const [apiUrl, setApiUrl] = useState("");

@@ -50,6 +50,13 @@
       "when": 1797573296559,
       "tag": "0006_verification_messages_onset_and_engine_settings",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797573826911,
+      "tag": "0007_restrict_engine_setting_reads",
+      "breakpoints": true
     }
   ]
 }
