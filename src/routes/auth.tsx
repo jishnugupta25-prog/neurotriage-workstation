@@ -11,9 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BrandLogo } from "@/components/BrandLogo";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import brainPhoto from "@/assets/neurotriage-brain-photo.jpg.asset.json";
+import { AuthSlideshow } from "@/components/AuthSlideshow";
 import { ReviewsSummary } from "@/components/Reviews";
-import clinicianPhoto from "@/assets/neurotriage-clinician-photo.jpg.asset.json";
 
 export const Route = createFileRoute("/auth")({
   ssr: false,
@@ -52,7 +51,6 @@ function AuthPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [sentTo, setSentTo] = useState("");
-  const [paused, setPaused] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -89,24 +87,14 @@ function AuthPage() {
 
   return (
     <div className="min-h-screen bg-background font-ui md:grid md:grid-cols-[minmax(0,1.05fr)_minmax(420px,0.95fr)]">
-      <section className={`auth-visual dark relative hidden text-foreground min-h-screen overflow-hidden md:block ${paused ? "auth-paused" : ""}`} aria-label="NeuroTriage clinical imaging">
-        <img src={brainPhoto.url} alt="Detailed anatomical brain model used in neurological education" className="auth-photo absolute inset-0 size-full object-cover" />
-        <img src={clinicianPhoto.url} alt="Clinician securely reviewing patient information" className="auth-photo auth-photo-secondary absolute inset-0 size-full object-cover" />
-        <div className="auth-scrim absolute inset-0" />
+      <section className="auth-visual dark relative hidden min-h-screen overflow-hidden text-foreground md:block" aria-label="NeuroTriage clinical imaging">
+        <AuthSlideshow />
         <div className="relative z-10 flex min-h-screen flex-col justify-between p-9 lg:p-12">
           <div className="flex items-center gap-3">
             <BrandLogo className="size-10" />
             <p className="font-display text-xl font-semibold">NeuroTriage AI</p>
           </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-6">
-            <div className="min-w-0 max-w-md">
-              <p className="font-mono text-xs leading-relaxed text-foreground/85">NeuroTriage PACS v2.4 • DICOM 3.0 • Emergency CT Triage</p>
-            </div>
-            <button type="button" onClick={() => setPaused((v) => !v)} aria-pressed={paused}
-              className="shrink-0 rounded-sm border border-border/80 bg-background/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring motion-reduce:hidden">
-              {paused ? "Play photos" : "Pause photos"}
-            </button>
-          </div>
+          <p className="max-w-[60%] font-mono text-xs leading-relaxed text-foreground/85">NeuroTriage PACS v2.4 • DICOM 3.0 • Emergency CT Triage</p>
         </div>
       </section>
 

@@ -222,13 +222,12 @@
   background: var(--background);
 }
 
-.auth-photo {
-  animation: auth-photo-primary 28s ease-in-out infinite;
-  will-change: transform, opacity;
+.auth-slide-in {
+  animation: auth-slide-in 900ms cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
-.auth-photo-secondary {
-  animation-name: auth-photo-secondary;
+.auth-slide-out {
+  animation: auth-slide-out 900ms cubic-bezier(0.65, 0, 0.35, 1) both;
 }
 
 .auth-scrim {
@@ -241,26 +240,24 @@
   );
 }
 
-.auth-paused .auth-photo {
-  animation-play-state: paused;
+@keyframes auth-slide-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
 }
 
-@keyframes auth-photo-primary {
-  0%, 44%, 100% { opacity: 1; transform: scale(1); }
-  50%, 94% { opacity: 0; transform: scale(1.04); }
-}
-
-@keyframes auth-photo-secondary {
-  0%, 44%, 100% { opacity: 0; transform: scale(1.04); }
-  50%, 94% { opacity: 1; transform: scale(1); }
+@keyframes auth-slide-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(-100%); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .auth-photo {
+  .auth-slide-in {
     animation: none;
   }
 
-  .auth-photo-secondary {
-    display: none;
+  .auth-slide-out {
+    animation: none;
+    visibility: hidden;
   }
 }
+
