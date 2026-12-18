@@ -75,7 +75,7 @@ export function MessageCenter({
   const caseNumber = (caseId: string) => { const c = cases.find((item) => item.id === caseId); return c ? c.report_id ?? `Case #${c.case_number}` : undefined; };
 
   return (
-    <section className="rounded-lg border border-border bg-card p-4" aria-label={isStaff ? "Private patient messaging" : "Messages from your care team"}>
+    <section className="rounded-md border border-border bg-card p-3" aria-label={isStaff ? "Private patient messaging" : "Messages from your care team"}>
       <h2 className="mb-3 flex items-center gap-2 text-xs font-semibold tracking-widest text-muted-foreground uppercase">
         <MessageSquareText className="size-4" />
         {isStaff ? "Private Message to Patient" : "Messages from Your Care Team"}
@@ -134,7 +134,7 @@ export function MessageCenter({
                   {isStaff ? (verification ? "Sent with verification" : "You") : "NeuroTriage care team"}
                   {!isStaff && caseNumber(item.case_id) !== undefined ? ` · ${caseNumber(item.case_id)}` : ""}
                 </span>
-                <time dateTime={item.created_at}>{new Date(item.created_at).toLocaleString()}</time>
+                <time dateTime={item.created_at} className="font-mono tabular-nums">{new Date(item.created_at).toLocaleString()}</time>
               </div>
               {verification && item.verified_label && (
                 <p className="mb-1 text-sm font-medium">

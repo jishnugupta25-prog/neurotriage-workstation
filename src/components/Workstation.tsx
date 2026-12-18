@@ -14,9 +14,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import {
   CLASSES, hashString, huField, needsManualReview, needsTriageTimer, priorityFor, renderGradcam,
   renderWindowed, simulatePrediction, topClass, verificationStatus, type SampleKind, type VerificationStatus,
+  PIPELINE_STEPS, PIPELINE_STEP_MS,
 } from "@/lib/triage";
 import { downloadReportPdf, type ReportRecord } from "@/lib/report-pdf";
 import { BrandLogo } from "@/components/BrandLogo";
+import { PipelineProgress, usePipelineStage } from "@/components/PipelineProgress";
 import { useCtUpload } from "@/hooks/use-ct-upload";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { MessageCenter } from "@/components/MessageCenter";
@@ -110,8 +112,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
     setNotes(active?.clinician_notes ?? "");
   }, [active?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const runTriage = useMutation({
-    mutationFn: async () => {
+  const analyse = async () => {
       if (!canAcquireScans(portal)) throw new Error("Staff accounts cannot upload scans or run CT triage");
       if (scan.status === "checking") throw new Error("Still checking the uploaded file");
       if (!file) throw new Error(scan.status === "rejected" ? "The uploaded file was rejected. Upload a CT scan first" : "Upload a CT scan first");
@@ -155,10 +156,15 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       const { data, error } = await supabase.from("prediction_logs").insert(row as never).select("*").single();
       if (error) throw new Error(error.message);
       return data as unknown as CaseRecord;
-    },
+  };
+  const runTriage = useMutation({
+    // The four pipeline steps are always shown in full before the result appears.
+    mutationFn: async () => (await Promise.all([analyse(), new Promise((r) => setTimeout(r, PIPELINE_STEPS.length * PIPELINE_STEP_MS))]))[0],
     onSuccess: (rec) => { setActive(rec); clearScan(); setTab("priority"); setDoneNotice({ reportId: rec.report_id ?? `#${rec.case_number}`, unseen: ["explain", "reports"] }); qc.invalidateQueries({ queryKey: logsQuery.queryKey }); toast.success(`Analysis complete: report ${rec.report_id ?? `#${rec.case_number}`} is ready`); },
     onError: (e: Error) => toast.error(e.message),
   });
+
+  const stage = usePipelineStage(runTriage.isPending);
 
   const verify = useMutation({
     mutationFn: async () => {
@@ -214,12 +220,12 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 <div className={`rounded-md px-4 py-3 ${PRIORITY_STYLE[active.triage_priority] ?? ""}`}>
                   <p className="font-mono text-xs opacity-80">{active.report_id ?? `CASE #${active.case_number}`} · {active.patient_id}</p>
                   <p className="text-xl font-bold tracking-wide">{active.triage_priority}</p>
-                  <p className="text-sm">{active.predicted_class} · {(active.confidence * 100).toFixed(1)}%</p>
+                  <p className="text-sm">{active.predicted_class} · <span className="font-mono tabular-nums">{(active.confidence * 100).toFixed(1)}%</span></p>
                 </div>
                 {lowConfidence && (
                   <div className="flex gap-2 rounded-md border border-urgent/50 bg-urgent/10 p-3 text-sm">
                     <AlertTriangle className="size-4 shrink-0 text-urgent" />
-                    <span>High model uncertainty (MC Dropout σ = {active.uncertainty_std.toFixed(3)}, confidence {(active.confidence * 100).toFixed(1)}%). Manual review required.</span>
+                    <span>High model uncertainty (MC Dropout <span className="font-mono tabular-nums">σ = {active.uncertainty_std.toFixed(3)}</span>, confidence <span className="font-mono tabular-nums">{(active.confidence * 100).toFixed(1)}%</span>). Manual review required.</span>
                   </div>
                 )}
                 <div className="space-y-2">
@@ -228,7 +234,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                     return (
                       <div key={c}>
                         <div className="flex justify-between text-xs"><span>{c}</span><span className="font-mono">{(p * 100).toFixed(1)}%</span></div>
-                        <div className="mt-1 h-2 overflow-hidden rounded-full bg-muted">
+                        <div className="mt-1 h-1.5 overflow-hidden rounded-sm bg-muted">
                           <div className={`h-full ${c === "Hemorrhagic Stroke" ? "bg-critical" : c === "Ischemic Stroke" ? "bg-urgent" : "bg-routine"}`} style={{ width: `${p * 100}%` }} />
                         </div>
                       </div>
@@ -259,7 +265,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                 <Button variant="secondary" className="w-full" onClick={() => verify.mutate()} disabled={verify.isPending || !verLabel}>Save Verification</Button>
                 <p className="text-[11px] text-muted-foreground">Saving sends the verified diagnosis and these notes to this patient's Messages.</p>
                 <p className="flex flex-wrap items-center gap-2 text-xs"><VerifyBadge predicted={active.predicted_class} verified={active.clinician_verified_label} />
-                  {active.clinician_verified_label && <span>{active.clinician_verified_label}{active.verified_at ? ` · ${new Date(active.verified_at).toLocaleString()}` : ""}</span>}</p>
+                  {active.clinician_verified_label && <span>{active.clinician_verified_label}{active.verified_at && <span className="font-mono tabular-nums"> · {new Date(active.verified_at).toLocaleString()}</span>}</span>}</p>
               </div>
             ) : <p className="text-sm text-muted-foreground">No active case.</p>}
           </Panel>
@@ -301,7 +307,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                       {isStaff && <TableCell className="text-xs">{needsTriageTimer(r.triage_priority)
                         ? <span className="flex items-center gap-1.5"><Elapsed since={r.created_at} /><WindowBadge onset={r.symptom_onset_at} /></span>
                         : <span className="text-muted-foreground">-</span>}</TableCell>}
-                      <TableCell className="text-xs text-muted-foreground">{new Date(r.created_at).toLocaleString()}</TableCell>
+                      <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{new Date(r.created_at).toLocaleString()}</TableCell>
                       <TableCell className="text-right">
                         <Button size="icon" variant="ghost" aria-label={`Download PDF for report ${r.report_id ?? r.case_number}`} onClick={(e) => { e.stopPropagation(); void downloadPdf(r.id); }}><Download className="size-4" /></Button>
                       </TableCell>
@@ -323,12 +329,12 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
   );
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-card/60 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-4 py-3">
+      <header className="border-b border-border bg-card">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center gap-3 px-3 py-2">
           <div className="flex items-center gap-2">
-            <BrandLogo className="size-11" />
+            <BrandLogo className="size-9" />
             <div>
-              <h1 className="text-lg font-semibold tracking-tight">NeuroTriage AI</h1>
+              <h1 className="text-base font-semibold tracking-tight">NeuroTriage AI</h1>
               <p className="text-xs text-muted-foreground">{isStaff ? "Staff Portal · All patient cases" : "Patient Portal · My scans & reports"}</p>
             </div>
           </div>
@@ -343,7 +349,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
       </header>
 
       {isStaff ? (
-      <main className="mx-auto max-w-[1600px] space-y-4 p-4">
+      <main className="mx-auto max-w-[1600px] space-y-3 p-3">
         <Panel title="Patients Overview" icon={<Users className="size-4" />}>
           <div className="mb-3 grid gap-3 sm:grid-cols-2">
             <div className="rounded-md border border-border bg-muted/40 p-3"><p className="text-xs text-muted-foreground">Patients with reports</p><p className="font-mono text-2xl font-semibold" data-testid="patient-count">{patients.length}</p></div>
@@ -358,7 +364,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
                     <TableCell className="font-mono text-xs">{x.patient_id}</TableCell>
                     <TableCell className="font-mono">{x.report_count ?? 0}</TableCell>
                     <TableCell className={`font-mono ${x.critical_count ? "text-critical" : ""}`}>{x.critical_count ?? 0}</TableCell>
-                    <TableCell className="text-xs text-muted-foreground">{x.last_report_at ? new Date(x.last_report_at).toLocaleString() : "-"}</TableCell>
+                    <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{x.last_report_at ? new Date(x.last_report_at).toLocaleString() : "-"}</TableCell>
                     <TableCell className="text-right"><Button size="sm" variant="ghost" onClick={() => setSearch(x.patient_id ?? "")}>Show reports</Button></TableCell>
                   </TableRow>
                 ))}
@@ -370,19 +376,19 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
         {auditPanel}
         <p className="text-center text-[11px] text-muted-foreground">Click any report to open the patient's full analysis and private messages.</p>
         <Dialog open={detailOpen && !!active} onOpenChange={setDetailOpen}>
-          <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto">
+          <DialogContent className="max-h-[92vh] max-w-6xl overflow-y-auto" onOpenAutoFocus={(e) => { e.preventDefault(); (e.currentTarget as HTMLElement).focus(); }}>
             <DialogHeader>
               <DialogTitle>{active ? `${active.report_id ?? `Case #${active.case_number}`} · ${active.patient_id}` : "Patient report"}</DialogTitle>
               <DialogDescription>Stroke report, triage timer, visual explainability and private messages for this patient only.</DialogDescription>
             </DialogHeader>
-            {active && <div className="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
-              <div className="space-y-4">
+            {active && <div className="grid gap-3 lg:grid-cols-[360px_minmax(0,1fr)]">
+              <div className="space-y-3">
                 {priorityPanel}
                 <TriageTimerPanel key={active.id} active={active} onSaved={(rec) => { setActive(rec); void qc.invalidateQueries({ queryKey: logsQuery.queryKey }); }} />
                 {verifyPanel}
                 <Button className="w-full" onClick={() => downloadPdf(active.id)}><Download className="size-4" />Download Triage PDF</Button>
               </div>
-              <div className="min-w-0 space-y-4">
+              <div className="min-w-0 space-y-3">
                 {explainPanel}
                 <MessageCenter key={active.id} portal="staff" activeCase={active} cases={logs} />
               </div>
@@ -391,7 +397,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
         </Dialog>
       </main>
       ) : (
-      <main className="mx-auto max-w-[1200px] p-4">
+      <main className="mx-auto max-w-[1200px] p-3">
         <Tabs value={tab} onValueChange={openTab}>
           <div className="overflow-x-auto pb-1">
             <TabsList className="h-auto w-max min-w-full justify-start gap-1 p-1">
@@ -423,6 +429,7 @@ export function Workstation({ portal }: { portal: "patient" | "staff" }) {
               <Button className="w-full" onClick={() => runTriage.mutate()} disabled={runTriage.isPending || !file}>
                 {runTriage.isPending ? <Loader2 className="size-4 animate-spin" /> : <Activity className="size-4" />}Run AI Triage
               </Button>
+              {stage !== null && <PipelineProgress stage={stage} />}
             </div>
           </Panel>}
           </TabsContent>

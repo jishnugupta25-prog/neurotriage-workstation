@@ -77,3 +77,34 @@ describe("Grad-CAM region estimate", () => {
     expect(activationEstimate(gray, new Float32Array(w * h).fill(0.3), w, h).found).toBe(false);
   });
 });
+
+describe("viewer readout and shortcuts", () => {
+  it("maps the cursor to image pixels, and to nothing outside the image", async () => {
+    const { frameToPixel } = await import("@/lib/triage");
+    expect(frameToPixel(256, 256, 512, 512, 256, 256)).toEqual({ x: 128, y: 128 });
+    expect(frameToPixel(0, 0, 512, 512, 256, 256)).toEqual({ x: 0, y: 0 });
+    // 200x100 image letterboxed in a 400x400 frame: 100px bars above and below
+    expect(frameToPixel(200, 50, 400, 400, 200, 100)).toBeNull();
+    expect(frameToPixel(200, 150, 400, 400, 200, 100)).toEqual({ x: 100, y: 25 });
+  });
+  it("estimates HU from the gray level and window", async () => {
+    const { huFromGray } = await import("@/lib/triage");
+    expect(huFromGray(0, 40, 80)).toBe(0);
+    expect(huFromGray(255, 40, 80)).toBe(80);
+    expect(huFromGray(255, 80, 200)).toBe(180);
+  });
+  it("1/2/3 pick the HU presets and G toggles Grad-CAM", async () => {
+    const { viewerShortcut } = await import("@/lib/triage");
+    expect(viewerShortcut("1")).toEqual({ type: "preset", preset: "brain" });
+    expect(viewerShortcut("2")).toEqual({ type: "preset", preset: "subdural" });
+    expect(viewerShortcut("3")).toEqual({ type: "preset", preset: "stroke" });
+    expect(viewerShortcut("g")).toEqual({ type: "toggle-gradcam" });
+    expect(viewerShortcut("G")).toEqual({ type: "toggle-gradcam" });
+    expect(viewerShortcut("4")).toBeNull();
+  });
+  it("walks the four pipeline steps in order and holds on the last", async () => {
+    const { PIPELINE_STEPS, pipelineStage } = await import("@/lib/triage");
+    expect(PIPELINE_STEPS).toEqual(["Parsing DICOM / HU Rescaling", "3-Channel Windowing", "DenseNet-121 + MC Dropout", "Grad-CAM Generation"]);
+    expect([0, 700, 1400, 2100, 9000].map((ms) => pipelineStage(ms, 700))).toEqual([0, 1, 2, 3, 3]);
+  });
+});

@@ -5,7 +5,7 @@ export function BrandLogo({ className = "size-12" }: { className?: string }) {
     <img
       src={logo.url}
       alt="NeuroTriage AI — illuminated brain inside a CT scanner"
-      className={`${className} shrink-0 rounded-xl object-cover`}
+      className={`${className} shrink-0 rounded-md object-cover`}
     />
   );
 }

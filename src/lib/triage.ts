@@ -379,3 +379,35 @@ export async function analyzeImages(ctSrc: string, camSrc: string, sliceMm: numb
   const pol = cls === "Hemorrhagic Stroke" ? "hyper" : cls === "Ischemic Stroke" ? "hypo" : "any";
   return analyzeArrays(gray, heat, S, S, fovMm / S, sliceMm, 3, pol);
 }
+
+/** Maps a pointer position inside the viewer frame to image pixel coordinates (image drawn with object-contain). */
+export function frameToPixel(fx: number, fy: number, frameW: number, frameH: number, imgW: number, imgH: number): { x: number; y: number } | null {
+  if (frameW <= 0 || frameH <= 0 || imgW <= 0 || imgH <= 0) return null;
+  const scale = Math.min(frameW / imgW, frameH / imgH);
+  const x = Math.floor((fx - (frameW - imgW * scale) / 2) / scale);
+  const y = Math.floor((fy - (frameH - imgH * scale) / 2) / scale);
+  if (x < 0 || y < 0 || x >= imgW || y >= imgH) return null;
+  return { x, y };
+}
+
+/** HU shown by an 8-bit gray level under a window (inverse of windowValue; approximate at the clipped ends). */
+export function huFromGray(gray: number, wl: number, ww: number): number {
+  return Math.round(wl - ww / 2 + (Math.max(0, Math.min(255, gray)) / 255) * ww);
+}
+
+/** Viewer keyboard shortcuts: 1/2/3 pick an HU window preset, G toggles the Grad-CAM overlay. */
+export type ViewerShortcut = { type: "preset"; preset: Exclude<WindowKey, "rgb"> } | { type: "toggle-gradcam" };
+export function viewerShortcut(key: string): ViewerShortcut | null {
+  if (key === "1") return { type: "preset", preset: "brain" };
+  if (key === "2") return { type: "preset", preset: "subdural" };
+  if (key === "3") return { type: "preset", preset: "stroke" };
+  if (key === "g" || key === "G") return { type: "toggle-gradcam" };
+  return null;
+}
+
+export const PIPELINE_STEPS = ["Parsing DICOM / HU Rescaling", "3-Channel Windowing", "DenseNet-121 + MC Dropout", "Grad-CAM Generation"] as const;
+export const PIPELINE_STEP_MS = 700;
+/** Which pipeline step is shown after `elapsedMs`; the last step stays until the result arrives. */
+export function pipelineStage(elapsedMs: number, stepMs = PIPELINE_STEP_MS): number {
+  return Math.max(0, Math.min(PIPELINE_STEPS.length - 1, Math.floor(elapsedMs / stepMs)));
+}

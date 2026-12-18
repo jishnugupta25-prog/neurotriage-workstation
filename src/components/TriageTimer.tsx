@@ -74,7 +74,7 @@ export function TriageTimerPanel<T extends TimerCase>({ active, onSaved }: { act
       <div className="space-y-3">
         <div>
           <Elapsed since={active.created_at} className="text-2xl font-semibold" />
-          <p className="text-xs text-muted-foreground">since scan upload ({new Date(active.created_at).toLocaleString()})</p>
+          <p className="text-xs text-muted-foreground">since scan upload (<span className="font-mono tabular-nums">{new Date(active.created_at).toLocaleString()}</span>)</p>
         </div>
         <form className="space-y-1.5" onSubmit={(e) => { e.preventDefault(); if (onset) save.mutate(onset); }}>
           <Label htmlFor="onset">Symptom onset time (optional)</Label>

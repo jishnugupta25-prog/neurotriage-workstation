@@ -99,8 +99,7 @@ function AuthPage() {
           </div>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-6">
             <div className="min-w-0 max-w-md">
-              <p className="font-display text-[1.7rem] leading-snug lg:text-[2rem]">Head CT stroke triage, reviewed by your radiology team.</p>
-              <p className="mt-3 text-sm leading-relaxed text-muted-foreground">Upload a scan, follow its review, and read your radiologist's notes in one private place.</p>
+              <p className="font-mono text-xs leading-relaxed text-foreground/85">NeuroTriage PACS v2.4 • DICOM 3.0 • Emergency CT Triage</p>
             </div>
             <button type="button" onClick={() => setPaused((v) => !v)} aria-pressed={paused}
               className="shrink-0 rounded-sm border border-border/80 bg-background/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring motion-reduce:hidden">
