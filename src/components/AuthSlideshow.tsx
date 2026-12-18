@@ -9,18 +9,13 @@ const total = SIGN_IN_PHOTOS.length;
 export function AuthSlideshow() {
   const start = useVisitStart("nt-signin-photo-start", total);
   const [step, setStep] = useState(0);
-  const [playing, setPlaying] = useState(false);
 
-  // Decided after mount: visitors who prefer reduced motion keep the first photo until they press Play.
+  // No pause button, at the owner's request. Visitors who prefer reduced motion keep one still photo.
   useEffect(() => {
-    setPlaying(!window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-  }, []);
-
-  useEffect(() => {
-    if (!playing) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const id = window.setInterval(() => setStep((s) => s + 1), SLIDE_MS);
     return () => window.clearInterval(id);
-  }, [playing]);
+  }, []);
 
   const current = start === null ? null : (start + step) % total;
   const previous = current === null || step === 0 ? null : (current - 1 + total) % total;
@@ -38,10 +33,6 @@ export function AuthSlideshow() {
         );
       })}
       <div className="auth-scrim absolute inset-0" />
-      <button type="button" onClick={() => setPlaying((v) => !v)}
-        className="absolute right-9 bottom-9 z-20 rounded-sm border border-border/80 bg-background/60 px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring lg:right-12 lg:bottom-12">
-        {playing ? "Pause photos" : "Play photos"}
-      </button>
     </>
   );
 }
